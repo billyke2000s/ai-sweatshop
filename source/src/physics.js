@@ -95,23 +95,26 @@ export class Physics{
   this.world.forEachActiveRigidBody(b=>{
    const s=this.shardOf.get(b.handle);if(s){this.showShard(s);return}
    const p=this.byBody.get(b.handle);if(!p||p.tween)return
-   const v=b.linvel(),dx=v.x-p.vx,dy=v.y-p.vy+9.81*h*(p===this.held?.prop?0:1),dz=v.z-p.vz,k=Math.hypot(dx,dy,dz);p.speed=Math.hypot(p.vx,p.vy,p.vz)
+   const H=p===this.held?.prop?this.held:null,v=b.linvel(),dx=v.x-p.vx,dy=v.y-p.vy+9.81*h*(H?0:1),dz=v.z-p.vz;let k=Math.hypot(dx,dy,dz);p.speed=Math.hypot(p.vx,p.vy,p.vz)
+   if(H){k=Math.min(k,H.real||0);p.speed=Math.min(p.speed,H.real||0);H.real=Math.hypot(v.x,v.y,v.z)} // your hand pulls hard, so go by how fast it was really moving. Leaning it on a wall is not a knock
    if(k>.8&&p.warm)hits.push([p,k,p.vx,p.vy,p.vz]);p.vx=v.x;p.vy=v.y;p.vz=v.z;p.warm=true;p.quiet=this.time;this.show(p)
    if(b.translation().y<-3)this.tidy(p,true)
   })
   for(const [p,k,x,y,z] of hits)this.impact(p,k,x,y,z)
  }
+ // Nothing breaks in your hand. It breaks when it is thrown, dropped, or hit by something.
  impact(p,k,x,y,z){
   if(p.gone)return
   if(this.time-(p.noise||0)>.09){p.noise=this.time;this.hooks.sound(p,k,x,y,z)}
   if(k>1.5&&(p.speed>1.6)){
+   const F=p===this.held?.prop?2:1 // brushing past something with your hands full is not enough to break it
    const seen=new Set;for(const c of p.colliders)this.world.contactPairsWith(c,o=>{
     const who=this.colPerson?.get(o.handle);if(who&&!seen.has(who)){seen.add(who);this.hooks.struck(who,p,k,v3.set(x,y,z));return}
     const q=this.byCol.get(o.handle);if(!q||q===p||seen.has(q))return;seen.add(q);const e=Math.min(k,8)*p.kg
-    if(q.stuck!==undefined&&!q.loose){if(q.smash==='pane'){if(k>2.2&&e>.9)this.smash(q,v3.set(x,y,z))}else{if(q.smash&&k>BREAK[q.smash]&&e>1.4)this.smash(q,v3.set(x,y,z));if(e>q.stuck)this.free(q,v3.set(x,y,z).multiplyScalar(.35))}}
-    else if(q.smash&&k>BREAK[q.smash]&&e>1.4&&!(this.time<q.safe))this.smash(q,v3.set(x,y,z))})
+    if(q.stuck!==undefined&&!q.loose){if(q.smash==='pane'){if(k>2.2*F&&e>.9)this.smash(q,v3.set(x,y,z))}else{if(q.smash&&k>BREAK[q.smash]*F&&e>1.4)this.smash(q,v3.set(x,y,z));if(e>q.stuck)this.free(q,v3.set(x,y,z).multiplyScalar(.35))}}
+    else if(q.smash&&k>BREAK[q.smash]*F&&e>1.4&&!(this.time<q.safe))this.smash(q,v3.set(x,y,z))})
   }
-  if(p.smash&&k>BREAK[p.smash]&&!(this.time<p.safe))this.smash(p,v3.set(x,y,z))
+  if(p.smash&&k>BREAK[p.smash]&&!(this.time<p.safe)&&p!==this.held?.prop)this.smash(p,v3.set(x,y,z))
  }
  free(p,vel){if(p.stuck===undefined||p.loose)return;p.loose=true;p.body.setBodyType(R.RigidBodyType.Dynamic,true);if(vel)p.body.setLinvel(xyz(vel),true);this.hooks.loosened?.(p)}
  fix(p){if(p.stuck===undefined||!p.loose)return;p.loose=false;p.body.setBodyType(R.RigidBodyType.Fixed,false)}
@@ -160,7 +163,7 @@ export class Physics{
    const t=this.where(p),top=v3.set(0,p.size.y*.46,0).applyQuaternion(q1.copy(b.rotation())).add(t),f=v1.copy(this.held.from).multiplyScalar(-p.kg*7.5);b.applyImpulseAtPoint({x:f.x*dt,y:0,z:f.z*dt},xyz(top),true)
   }else if(p.heavy){ // too heavy to lift clean off the floor, so haul one edge of it
    const at=v3.copy(local).applyQuaternion(q1.copy(b.rotation())).add(this.where(p)),f=v1.subVectors(goal,at).multiplyScalar(p.kg*60);f.y+=p.kg*4;f.clampLength(0,p.kg*17);b.applyImpulseAtPoint({x:f.x*dt,y:f.y*dt,z:f.z*dt},xyz(at),true);const v=b.linvel();b.setLinvel({x:v.x*.97,y:v.y*.97,z:v.z*.97},true)
-  }else{const t=this.where(p),v=v1.subVectors(goal,t).multiplyScalar(15).clampLength(0,9);b.setLinvel(xyz(v),true);const w=b.angvel();b.setAngvel({x:w.x*.86,y:w.y*.86,z:w.z*.86},true);p.vx=v.x;p.vy=v.y;p.vz=v.z}
+  }else{const t=this.where(p),v=v1.subVectors(goal,t).multiplyScalar(15).clampLength(0,Math.min(9,2.5+(this.held.age=(this.held.age||0)+dt)*13));b.setLinvel(xyz(v),true);const w=b.angvel();b.setAngvel({x:w.x*.86,y:w.y*.86,z:w.z*.86},true);p.vx=v.x;p.vy=v.y;p.vz=v.z}
   p.quiet=this.time
  }
  touching(p){let hit=false;this.world.intersectionsWithShape(this.pb.translation(),{x:0,y:0,z:0,w:1},new R.Capsule(HALF,RAD+.05),k=>{if(this.byCol.get(k.handle)===p){hit=true;return false}return true});return hit}

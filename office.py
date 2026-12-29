@@ -197,6 +197,16 @@ def say_hello(tool):
 
 QUIET = {'creationflags': subprocess.CREATE_NO_WINDOW} if WINDOWS else {'start_new_session': True}
 
+def apart(cmd):
+    """Puts a program in a place of its own, so nothing it opens can reach the owner's mouse, keyboard or screen. See apart.py."""
+    return [sys.executable, '-I', str(BASE / 'apart.py'), *cmd] if WINDOWS and cmd else cmd
+
+def set_going(tool, cmd, where):
+    """Starts Claude or Codex. the owner's own programs come first, so whatever a worker runs waits its turn.
+    Codex cannot start its own sandbox when it is set apart, so for Codex only the test browser is (see launch)."""
+    calm = {'creationflags': subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS} if WINDOWS else QUIET
+    return subprocess.Popen(cmd if tool == 'codex' else apart(cmd), cwd=where, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf8', errors='replace', env=clean_env(), **calm)
+
 # A worker must never take over the mouse, the keyboard or the windows on the owner's screen
 HANDS_OFF = ['mcp__computer-use', 'mcp__Claude_Browser', 'mcp__claude-in-chrome', 'mcp__remote-devices']
 
@@ -318,7 +328,7 @@ def snap(url, to):
         return False
     slow = {'creationflags': subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS} if WINDOWS else {}
     with snapping, contextlib.suppress(OSError, subprocess.SubprocessError):
-        return not subprocess.run([exe, str(tool), kind, url, str(to)], capture_output=True, timeout=60, stdin=subprocess.DEVNULL, **slow).returncode
+        return not subprocess.run(apart([exe, str(tool), kind, url, str(to)]), capture_output=True, timeout=60, stdin=subprocess.DEVNULL, **slow).returncode
     return False
 
 def snap_project(p, folder=None):
@@ -1163,11 +1173,13 @@ def launch(w, job, where, tool, old=None):
         first = 'While your allowance was used up, ChatGPT stood in for you at this desk. This is what it did. Things may have changed since you last looked, so look before you rely on what you remember.\n%s\n\n' % '\n\n'.join('Job: %s\nIt said: %s' % (c['task'], c['said'] or 'Nothing. It was stopped before it finished.') for c in w['covered'])
     if w.get('told') and not old:
         first += 'Since you last worked here:\n%s\nLook at the project as it is now before you rely on what you remember.\n\n' % '\n'.join('- ' + x for x in w.pop('told'))
+    if tool == 'codex':
+        mouse = apart(mouse)
     cmd = command(tool, job['edit'], job['programs'], session, fork, pics, tests, job.get('also') or (), kit.get('power') == 'look', mouse, where if cover else None)
     start = old['start'] if old else time.time()
     if not old:
         shutil.rmtree(pics / 'browser', ignore_errors=True)
-    p = subprocess.Popen(cmd, cwd=where, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf8', errors='replace', env=clean_env(), **QUIET)
+    p = set_going(tool, cmd, where)
     jobs[w['id']] = {'p': p, 'stopped': False, 'edit': job['edit'], 'folder': folder, 'where': where, 'start': start, 'team': job.get('team'), 'untangle': job.get('untangle'), 'tool': tool, 'spec': job, 'before': before, 'said': [], 'seen': {}}
     if not old:
         steps[w['id']] = [{'at': start, 'text': 'Started: ' + title_of(job.get('title') or job['task'])}]
@@ -1607,7 +1619,7 @@ def ask(w, question):
         question = 'You are standing in for another assistant whose allowance has run out. This is what was said at this desk before. Go by this and by the project in this folder:\n%s\n\n' % '\n\n'.join(n[:2000] for n in (w.get('notes') or [])[-6:]) + question
     else:
         cmd = command(tool, False, False, w['session'], w.get('fork', False) or w['kind'] == 'seen', PICS)
-    p = subprocess.Popen(cmd, cwd=where, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf8', errors='replace', env=clean_env(), **QUIET)
+    p = set_going(tool, cmd, where)
     asking[w['id']] = p
     def listen():
         threading.Thread(target=feed, args=(p, 'You are in a meeting. ' + question + ' Answer in under 60 words.' + RULES + LOOK), daemon=True).start()
@@ -1975,6 +1987,56 @@ def speak(text, name):
     head = b'RIFF' + (36 + len(pcm)).to_bytes(4, 'little') + b'WAVEfmt ' + (16).to_bytes(4, 'little') + bytes([1, 0, 1, 0]) + (24000).to_bytes(4, 'little') + (48000).to_bytes(4, 'little') + bytes([2, 0, 16, 0]) + b'data' + len(pcm).to_bytes(4, 'little')
     return {'sound': base64.b64encode(head + pcm).decode()}
 
+# ---------------------------------------------------------------- the ears
+# ears.py turns what the boss says into words, for the "Say it" button. It runs with its own Python in voice/ears/env,
+# starts when the button is first pressed and closes after a few quiet minutes, as it needs about 1 GB of memory.
+EARS_PY = BASE / 'voice' / 'ears' / 'env' / ('Scripts/python.exe' if WINDOWS else 'bin/python')
+EARS_KIT = [BASE / 'voice' / 'ears' / 'model' / n for n in ('config.json', 'vocab.txt', 'decoder_joint-model.int8.onnx', 'encoder-model.int8.onnx')]
+ears_lock, ears = threading.Lock(), {'p': None, 'used': 0}
+
+def has_ears():
+    return EARS_PY.is_file() and all(f.is_file() for f in EARS_KIT)
+
+def stop_ears():
+    p, ears['p'] = ears['p'], None
+    if p:
+        with contextlib.suppress(OSError):
+            p.kill()
+
+def ears_nap():
+    while True:
+        time.sleep(30)
+        with ears_lock:
+            if not ears['p']:
+                return
+            if time.time() - ears['used'] > 300:
+                return stop_ears()
+
+def listen(b):
+    if not re.fullmatch(r'\w{4,20}', str(b.get('id'))) or not isinstance(b.get('pcm'), str):
+        raise ValueError('Nothing to listen to')
+    if not has_ears():
+        raise ValueError('The listener is not on this PC yet')
+    with ears_lock:
+        try:
+            if not ears['p'] or ears['p'].poll() is not None:
+                p = ears['p'] = subprocess.Popen([str(EARS_PY), '-I', str(BASE / 'ears.py')], cwd=str(BASE / 'voice'), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding='utf8', env=clean_env(), **QUIET)
+                ears['used'] = time.time()
+                if p.stdout.readline().strip() != 'ready':
+                    raise OSError('The listener did not start')
+                threading.Thread(target=ears_nap, daemon=True).start()
+            p = ears['p']
+            p.stdin.write(json.dumps({'id': b['id'], 'pcm': b['pcm'], 'more': bool(b.get('more')), 'end': bool(b.get('end'))}) + '\n')
+            p.stdin.flush()
+            r = json.loads(p.stdout.readline())
+        except (OSError, ValueError) as e:
+            stop_ears()
+            raise ValueError('The listener stopped. Press Say it to try again.') from e
+        ears['used'] = time.time()
+    if 'text' not in r:
+        raise ValueError('The listener could not make that out. Press Say it to try again.')
+    return r
+
 def state():
     with lock:
         rooms, order = {}, []
@@ -1999,7 +2061,7 @@ def state():
             look = (db.get('looks') or {}).get(re.sub(r'[^\w-]', '', q['id']))
             if look:
                 q['look'] = look
-        return {'kept': {**(db.get('kept') or {}), **keeping}, 'mouse': bool(MOUSE_KIT.is_file() and node_there), 'projects': order, 'tools': {k: bool(v) for k, v in TOOLS.items()}, 'link': {k: dict(v) for k, v in LINK.items()}, 'version': VERSION, 'voice': has_voice(), 'setup': db.get('setup') or {}, 'out': {k: {**v, 'back': when(v['until']), 'words': out_words(k) + ' ' + back(k)} for k, v in db['limits'].items() if v['until'] > time.time()}, 'found': {k: sum(c['tool'] == k for c in chats) for k in TOOLS}, 'home': db.get('home_room', ''), 'phone': phone_url if PHONE else '', 'trouble': '\n'.join(trouble.values())}
+        return {'kept': {**(db.get('kept') or {}), **keeping}, 'mouse': bool(MOUSE_KIT.is_file() and node_there), 'projects': order, 'tools': {k: bool(v) for k, v in TOOLS.items()}, 'link': {k: dict(v) for k, v in LINK.items()}, 'version': VERSION, 'voice': has_voice(), 'ears': has_ears(), 'setup': db.get('setup') or {}, 'out': {k: {**v, 'back': when(v['until']), 'words': out_words(k) + ' ' + back(k)} for k, v in db['limits'].items() if v['until'] > time.time()}, 'found': {k: sum(c['tool'] == k for c in chats) for k in TOOLS}, 'home': db.get('home_room', ''), 'phone': phone_url if PHONE else '', 'trouble': '\n'.join(trouble.values())}
 
 # ---------------------------------------------------------------- what the page can ask for
 def adopt(pid):
@@ -2077,6 +2139,8 @@ def set_up(b):
         new['look'] = b['look']
     if isinstance(b.get('cover'), bool):
         new['cover'] = b['cover']
+    if isinstance(b.get('hr'), bool):        # False: she stays at her desk
+        new['hr'] = b['hr']
     if 'award' in b:
         new['award'] = b['award'] is True
         new['winner'] = text(b, 'winner', 24)
@@ -2361,6 +2425,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 raise ValueError('That did not look right')
             if b.get('op') == 'voice':                 # takes a second, so it must not hold everybody else up
                 return self.reply(json.dumps(speak(b.get('text', ''), b.get('voice'))).encode())
+            if b.get('op') == 'listen':                # the same, several times while the boss is talking
+                return self.reply(json.dumps(listen(b)).encode())
             with lock:
                 r = act(b, self.headers.get('Host') in here and self.client_address[0] == '127.0.0.1')
             self.reply(json.dumps(r).encode())

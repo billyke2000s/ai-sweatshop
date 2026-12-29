@@ -362,6 +362,11 @@ https://rapier.rs, https://github.com/dimforge/rapier
    limitations under the License.
 
 ----
+Getting up off the floor (assets/getup.js)
+Subject 140 of the Carnegie Mellon University motion capture database, in Bruce Hahne's BVH version, fitted to our people: https://github.com/una-dinosauria/cmu-mocap
+Free for use in research and commercial projects worldwide. The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
+
+-----
 Smoke pictures (assets/smoke.js)
 "Smoke particle assets" by Kenney (www.kenney.nl), CC0, no credit needed: https://opengameart.org/content/smoke-particle-assets
 Changed: softened, shrunk and packed into one picture.
@@ -371,6 +376,11 @@ Kokoro-82M by hexgrad, Apache License 2.0. https://huggingface.co/hexgrad/Kokoro
 Run with kokoro-onnx by thewh1teagle (MIT). https://github.com/thewh1teagle/kokoro-onnx
 It uses eSpeak NG (GPL v3) to work out how words sound. That sits in voice/env as a separate program and is not part of the office's own code.
 The voices are the presets that come with Kokoro.
+
+Listening (the Say it button, fetched by Add listening.cmd)
+Parakeet TDT 0.6B v2 by NVIDIA, CC BY 4.0. https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2
+Changed: turned into ONNX and shrunk by istupakov. https://huggingface.co/istupakov/parakeet-tdt-0.6b-v2-onnx
+Run with onnx-asr by Ilya Stupakov (MIT). https://github.com/istupakov/onnx-asr
 
 Photo posters in the nice office (assets/posters.js)
 Made with ChatGPT. Changed: shrunk and packed into one file.
@@ -382,3 +392,8 @@ Job instructions (jobs.json): written for this office. The ideas came from readi
 - awesome-claude-code-subagents, VoltAgent, MIT. https://github.com/VoltAgent/awesome-claude-code-subagents
 - agents, Seth Hobson, MIT. https://github.com/wshobson/agents
 - Claude Code guides and example skills, Anthropic. https://code.claude.com/docs https://github.com/anthropics/skills
+
+----
+The brass bell over the desks (assets/bell.js)
+"High-poly church bell" by Lamoot, CC0, no credit needed: https://opengameart.org/content/high-poly-church-bell
+Changed: made smaller, smoothed once and packed. The rod it hangs on is drawn here.

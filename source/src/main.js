@@ -12,6 +12,7 @@ import {Floor,guess} from './hush.js'
 import {Drive,TOP} from './drive.js'
 import {Wreck,Bits,crushOf} from './crash.js'
 import {Smoke,loadSmoke} from './smoke.js'
+import {Bells,loadBells} from './bells.js'
 import {pad,readPad} from './pad.js'
 import {GO,AWAY,DRIVING,BLIND,CRASH,DEAD,COUGH,OUT as GOTOUT,TAKEN,HRSTOLEN,RUNOVER,QUESTION,START,COVER,RINGING,BACK,HAS_SEEN,HRCAR,HRSOFT,HRDOWN,WORN} from './nick.js'
 import {SHOCKED,MUTTER,TUMBLED,WOKEN,EARS,RATTLED,ONIT,BUSY,QUEUED,LINES,FREE,UPPERCUT,DESKLINE,HITLINE,BIGLINE,SHOUTS,NOCHAIR,TIDY,HRL,HRNONE,HRCOUNT,HRPOST,HRDESK} from './lines.js'
@@ -21,7 +22,7 @@ import {RenderPass} from 'three/addons/postprocessing/RenderPass.js'
 import {Shade} from './shade.js'
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js'
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js'
-import {Building} from './building.js'
+import {Building,seatsFor} from './building.js'
 import {makeMaterials,setAniso,fit,HEAD,BODY,GRIM,M as MATS} from './kit.js'
 import {CAST,HR,NAMES,Person,loadPeople,loadModel} from './people.js'
 import {Arms,WEAPONS} from './player.js'
@@ -92,14 +93,14 @@ function blast(){ // air horn: arms up, out of the seat, ears covered, and nobod
  sfx.horn();shake=.02;const z=zone(cam.position),near=[];let fell=0;cam.getWorldDirection(f1)
  for(const P of G.people.values()){if(P.act||P.rag)continue;P.root.getWorldPosition(wp);const d=wp.distanceTo(cam.position);if(d>15)continue;const here=zone(wp)===z;if(!here&&d>9.5&&z!=='hall')continue
   const slept=P.sleep>.4,power=(here?1.08:.72)*(1-d/40),wait=.02+d*.022,away=new V(wp.x-cam.position.x,0,wp.z-cam.position.z).normalize();P.awake=clock+55;P.sleepGoal=0;P.gestureEnd=0;P.lookUntil=clock+7
-  if(here&&slept&&fell<2&&d<6&&P.placeKey==='d'&&(P.seed*5+(G.horns||0))%3===0){fell++;P.sleep=0;const c=P.seatProp;P.ragdoll(away,.9,2.5);P.act={k:'down',t:0,text:may('horn')?next(TUMBLED):''};if(c&&G.phys){G.phys.seat(c,false);c.body.applyImpulse({x:away.x*c.kg*1.5,y:c.kg*1.1,z:away.z*c.kg*1.5},true)}continue}
+  if(here&&slept&&fell<2&&d<6&&P.placeKey==='d'&&(P.seed*5+(G.horns||0))%3===0){fell++;P.sleep=0;const c=P.seatProp;P.ragdoll(away,.9,2.5);P.act={k:'down',t:0,text:next(TUMBLED)};if(c&&G.phys){G.phys.seat(c,false);c.body.applyImpulse({x:away.x*c.kg*1.5,y:c.kg*1.1,z:away.z*c.kg*1.5},true)}continue}
   P.startle(power,wait);P.sleep=Math.min(P.sleep,.35);if(here&&P.placeKey==='d')setTimeout(()=>{if(!P.act&&!P.rag)rollChair(P,away,.2)},wait*1e3+90);near.push([d,P,slept])
   if(here&&d<7){const D=P.desk;if(P.placeKey==='d'){papers(D.top?G.phys?G.phys.where(D.top).clone().setY(.95):wp.clone().setY(1):wp,5);if(G.phys)for(const p of D.props)if(p.kg<.8&&!p.gone&&!p.tween&&!p.sitting)p.body.applyImpulse({x:0,y:p.kg*(.7+Math.random()*.5),z:0},true)}}
  }
  if(hr.P&&hr.P.root.visible&&hr.P.root.getWorldPosition(wp).distanceTo(cam.position)<7)hr.P.startle(.6,.2)
  for(const o of G.building.bulbs)if(o.l.getWorldPosition(wp).distanceTo(cam.position)<7){o.vx+=(Math.random()-.5)*2.6;o.vz+=(Math.random()-.5)*2.6}
  near.sort((a,b)=>a[0]-b[0]);G.horns=(G.horns||0)+1;const a=near[0] // one of them speaks up, never two
- if(a&&may('horn'))setTimeout(()=>!a[1].act&&say(a[1].worker.id,next(a[2]?WOKEN:Math.random()<.5?EARS:RATTLED)),900)
+ if(a)setTimeout(()=>!a[1].act&&react(a[1],next(a[2]?WOKEN:Math.random()<.5?EARS:RATTLED),2),900)
 }
 setAniso(Math.min(8,renderer.capabilities.getMaxAnisotropy()))
 
@@ -130,18 +131,26 @@ function dress(p){ // give every worker a stable face and name, without repeats 
 }
 const signature=ps=>JSON.stringify(ps.map(p=>[p.id,p.name,p.workers.map(w=>w.id)]))
 let sig=''
+// Who sits where. Everybody keeps their desk when somebody joins or leaves. Somebody new gets the free desk you pressed, or else the first free one
+function seat(p){
+ const all=store.get('desks',{}),key=G.mode+' '+p.name.toLowerCase(),was=all[key]||{},n=seatsFor(p),S=p.seating=Array(n).fill(null),rest=[]
+ for(const w of p.workers){const i=was[w.id];if(i<n&&!S[i])S[i]=w;else rest.push(w)}
+ const D=G.freeDesk;if(D?.key===key){const k=rest.findIndex(w=>w.kind!=='seen'&&!(w.id in was));if(k>=0){if(D.i<n&&!S[D.i])S[D.i]=rest.splice(k,1)[0];G.freeDesk=null}}
+ for(const w of rest)S[S.indexOf(null)]=w
+ all[key]=Object.fromEntries(S.flatMap((w,i)=>w?[[w.id,i]]:[]));store.set('desks',all)
+}
 const plain=t=>String(t).replace(/\*\*([^*]+)\*\*/g,'$1').replace(/`([^`\n]+)`/g,'$1').replace(/^#{1,4} +/gm,'').replace(/\[([^\]]+)\]\((?:[^)]+)\)/g,'$1')
 let wakeVoice=0;export const wanted=()=>{if(sound.voice)loadVoices([...new Set([voiceOf('boss'),voiceOf('hr'),...G.projects.flatMap(p=>p.workers.map(w=>voiceOf(w.id,w.sex,w.seed||3)))])],asset).then(()=>{ // the voice on this PC takes a few seconds to wake and dozes off when nobody talks, so nudge it now and while anybody works
   if(performance.now()>wakeVoice&&(!wakeVoice||G.projects.some(p=>p.workers.some(w=>w.state==='working')))){wakeVoice=performance.now()+6e5;warm()}})}
 export function setData(d){
  for(const p of d.projects)for(const w of p.workers){w.notes=(w.notes||[]).map(plain);if(w.answer)w.answer.text=plain(w.answer.text)}
- G.tools=d.tools||{};G.found=d.found||{};G.link=d.link||{};G.out=d.out;G.kept=d.kept;G.home=d.home;G.mouse=d.mouse;G.projects=d.projects;G.phone=d.phone;if(d.trouble&&d.trouble!==G.trouble)note(d.trouble);G.trouble=d.trouble;for(const p of G.projects)dress(p)
+ G.tools=d.tools||{};G.found=d.found||{};G.link=d.link||{};G.out=d.out;G.kept=d.kept;G.home=d.home;G.mouse=d.mouse;G.ears=!!d.ears;G.projects=d.projects;G.phone=d.phone;if(d.trouble&&d.trouble!==G.trouble)note(d.trouble);G.trouble=d.trouble;for(const p of G.projects)dress(p)
  liveVoice(d.voice?async(text,voice)=>Uint8Array.from(atob((await api.act({op:'voice',text,voice})).sound),c=>c.charCodeAt(0)).buffer:null);if(G.calm)wanted()
  if(d.setup)G.setup=d.setup
  const next=signature(G.projects)+JSON.stringify(office)
  if(next!==sig){
   sig=next;const first=!G.building;for(const [id] of G.people)dismiss(id);if(hr.P)G.phys?.dropPerson(hr.P);G.phys?.dispose();G.phys=null;G.building?.dispose();G.meeting=null
-  G.building=new Building(scene,outside);G.building.build(G.projects);if(G.canSmash)G.phys=new Physics(G.building,scene,hooks);bill();hrReset();loading3.clear();cam.updateMatrixWorld(true);G.allNow=true;cullRooms();G.allNow=false
+  for(const p of G.projects)seat(p);G.building=new Building(scene,outside);G.building.build(G.projects);if(G.canSmash)G.phys=new Physics(G.building,scene,hooks);bill();hrReset();loading3.clear();cam.updateMatrixWorld(true);G.allNow=true;cullRooms();G.allNow=false
   if(drive){if(G.phys){drive.phys=G.phys;drive.want=null;G.phys.take(drive.c)}else getOut(true)}
   if(first)pose(-13.5,.6,-PI/2,0);else if(drive);else if(!free(cam.position.x,cam.position.z)||cam.position.x>G.building.end)pose(-10.5,0,-PI/2,0);else G.phys?.place(cam.position.x,cam.position.z) // stay where you were
   outside?.sign.set(officeName().toUpperCase(),'')
@@ -158,16 +167,33 @@ export function setData(d){
 const acks=new Map,bubbles=new Map;let known=null,knownMode=''
 function jobsStarted(){
  const now=new Map(G.projects.flatMap(p=>p.workers).map(w=>[w.id,w.state]));if(knownMode!==G.mode){known=null;acks.clear()}
- if(known&&G.mode==='live')for(const p of G.projects)for(const w of p.workers)if(known.get(w.id)==='working'&&w.state!=='working'&&w.state!=='queued')announce(w) // wherever they sit, not only the ones near you
+ if(known&&G.mode==='live')for(const p of G.projects)for(const w of p.workers)if(known.get(w.id)==='working'&&w.state!=='working'&&w.state!=='queued'){if(w.state!=='stopped')rung.set(w.id,0);announce(w)} // wherever they sit, not only the ones near you
  if(known&&G.mode==='live')for(const p of G.projects)for(const w of p.workers)if(w.state==='working'&&known.get(w.id)!=='working'&&(known.has(w.id)||w.kind!=='seen'))acks.set(w.id,{at:clock+.35,quiet:w.kind==='seen'})
- known=now;knownMode=G.mode
+ bellsNow(now);known=now;knownMode=G.mode
 }
+// ---------- the bells ----------
+// Who has finished and not been seen yet, longest wait first. The number is when a bell goes quiet after you jump to it; 0 means it keeps ringing.
+// Remembered in this browser, with who was busy, so a job that ends while the office is shut still rings when you come back.
+const rung=new Map;let bells=null
+function bellsNow(now){
+ if(knownMode!==G.mode){rung.clear();if(G.mode==='live'){for(const id of store.get('bells',[]))rung.set(id,0);for(const id of store.get('busy',[]))if(/ready|done|stuck/.test(now.get(id)))rung.set(id,0)}else for(const [id,s] of now)if(s==='ready')rung.set(id,0)} // on the tour, the one who is ready shows how it looks
+ for(const id of rung.keys())if(!now.has(id)||/working|queued/.test(now.get(id)))rung.delete(id)
+ if(G.mode==='live')store.set('busy',[...now].filter(q=>/working|queued/.test(q[1])).map(q=>q[0]));bellPill()
+}
+function bellPill(){
+ if(G.mode==='live')store.set('bells',[...rung.keys()]);const L=[...rung].filter(q=>!q[1]).map(q=>findWorker(q[0])).filter(Boolean),b=$('bell');b.hidden=!L.length;if(!L.length)return
+ const w=L[0],t=w.name+(w.state==='stuck'?' needs you':' is done');b.querySelector('span').textContent=t;b.querySelector('em').textContent=L.length>1?'+'+(L.length-1):'';b.setAttribute('aria-label',t+(L.length>1?', and '+(L.length-1)+' more':'')+'. Go to them')
+}
+export function seenBell(id){if(rung.delete(id))bellPill()}
+export function answerBell(){const q=[...rung].find(q=>!q[1]);if(!q)return;if(ui.open()==='launch')ui.close();if(ui.open())ui.close();rung.set(q[0],clock+4);visitWorker(q[0]);bellPill()}
+const hasBell=D=>D.room.sees&&(rung.has(D.worker.id)||/working|queued/.test(D.worker.state))
+function ringBells(dt){for(const [id,t] of rung)if(t&&clock>t)seenBell(id);(bells??=new Bells(scene)).step(dt,G.building.desks.filter(hasBell),id=>rung.has(id))}
 const starting=id=>{const A=acks.get(id);return !!A&&!(A.asked&&!A.until&&clock-A.asked>10)} // hands wait for "On it", but not for ever if others are talking
 function bubble(id,text,busy,secs){let b=bubbles.get(id);if(!b)bubbles.set(id,b=new Bubble(over));b.say(text,busy);b.until=clock+secs}
 function tellBusy(w){ // you pressed somebody
  const P=G.people.get(w.id);if(!P||P.act||P.rag)return;P.lookUntil=clock+8;if(acks.has(w.id))return
- if(w.state==='working'){const t=next(BUSY),s=floor.fresh(w.id)&&say(w.id,t,{wait:3})||1.5;P.lookUntil=clock+s+.4;bubble(w.id,t.replace(/!$/,''),true,s+4)}
- else if(w.state==='queued'&&floor.fresh(w.id))say(w.id,next(QUEUED),{wait:3})
+ if(w.state==='working'){const t=next(BUSY),s=floor.fresh(w.id)&&say(w.id,t,{wait:15})||1.5;P.lookUntil=clock+s+.4;bubble(w.id,t.replace(/!$/,''),true,s+4)}
+ else if(w.state==='queued'&&floor.fresh(w.id))say(w.id,next(QUEUED),{wait:15})
 }
 function answering(dt){
  for(const [id,A] of acks){const w=findWorker(id);if(w?.state!=='working'){acks.delete(id);continue}
@@ -176,12 +202,12 @@ function answering(dt){
   else if(A.until&&clock>A.until){acks.delete(id);bubble(id,"I'm working",true,5)}}
  for(const [id,b] of bubbles){const w=findWorker(id),P=G.people.get(id);if(!w||!P||P.act||P.rag){b.dispose();bubbles.delete(id);continue}
   if(b.busy&&ui.showing(id))b.until=Math.max(b.until,clock+.5) // it stays for as long as you have them open
-  const at=P.bone('Head').getWorldPosition(new V),pan=$('panel'),right=pan.hidden?1:Math.max(.3,1-pan.offsetWidth/innerWidth),on=clock<b.until&&w.state==='working'&&at.distanceTo(cam.position)<12&&sees(cam.position,at)
+  const at=P.bone('Head').getWorldPosition(new V),pan=$('panel'),right=pan.hidden||pan.classList.contains('desk')?1:Math.max(.3,1-pan.offsetWidth/innerWidth),on=clock<b.until&&w.state==='working'&&at.distanceTo(cam.position)<12&&sees(cam.position,at)
   if(!b.place(at,cam,dt,on,right)&&clock>b.until){b.dispose();bubbles.delete(id)}}
 }
 export const findWorker=id=>{for(const p of G.projects)for(const w of p.workers)if(w.id===id)return w}
 export const projectOf=id=>G.projects.find(p=>p.workers.some(w=>w.id===id))
-function announce(w){sfx.ding();const t=w.state==='stuck'?`${w.name} needs you`:`${w.name} has finished`;note(t+' · '+w.title);if(w.say)say(w.id,w.say,{own:true,wait:Infinity})}
+function announce(w){sfx.bell();const t=w.state==='stuck'?`${w.name} needs you`:`${w.name} has finished`;note(t+' · '+w.title);if(w.say)say(w.id,w.say,{own:true,wait:Infinity})}
 
 const images=new Map
 function shotOf(w){ // a real picture from the job, if there is one
@@ -212,6 +238,8 @@ function paintScreen(s,w,r){
  c.fillStyle='#f4f1ea';c.fillRect(0,H-bar,W,bar);c.fillStyle=r.css;c.fillRect(0,H-bar,8*f,bar);c.fillStyle='#18202f';c.fillText(fit(c,w.title||'No job',W*.62,34*f,HEAD,20),24*f,H-bar+34*f);c.fillStyle='#5b6679';c.font=`400 ${18*f}px ${BODY}`;c.fillText(ago(w.stamp),24*f,H-13*f)
  const lab=LABEL[w.state]||w.state;c.font=`600 ${19*f}px ${BODY}`;const tw=c.measureText(lab).width;c.fillStyle='#18202f';c.beginPath();c.roundRect(W-tw-52*f,H-bar+20*f,tw+38*f,35*f,17*f);c.fill();c.fillStyle=TINT[w.state];c.beginPath();c.arc(W-tw-37*f,H-bar+37.5*f,5*f,0,7);c.fill();c.fillStyle='#fff';c.fillText(lab,W-tw-26*f,H-bar+44*f);s.t.needsUpdate=true
 }
+// The same picture as on their monitor, for the window you get when you press them.
+export function screenOf(w){const v=document.createElement('canvas');v.width=1280;v.height=720;paintScreen({c:v.getContext('2d'),t:{}},w,{css:G.building?.rooms?.find(r=>r.project?.id===projectOf(w.id)?.id)?.css||'#ffb454'});return v}
 // What the people in a room are doing, newest first. Every line comes from the job itself.
 export const feedOf=p=>p.workers.flatMap(w=>(w.steps||[]).map(s=>({...s,w}))).sort((a,b)=>b.at-a.at)
 export function teamLine(t){
@@ -275,7 +303,8 @@ export function visitOutside(){$('fade').style.opacity=1;setTimeout(()=>{pose(FX
 export function visitWorker(id){const D=G.building.desks.find(q=>q.worker.id===id),P=G.people.get(id);if(!D)return;const at=D.frame.localToWorld(new V(-.75,0,1.7)),to=D.frame.localToWorld(new V(0,0,.2));$('fade').style.opacity=1;setTimeout(()=>{pose(at.x,at.z,Math.atan2(at.x-to.x,at.z-to.z),-.1);$('fade').style.opacity=0},180)}
 const typing=()=>/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)
 const locked=()=>document.pointerLockElement===view
-export const lock=sure=>{if(!touch&&!ui.open()&&(sure||!nick?.reply||nick.answer))try{const p=view.requestPointerLock();p?.catch?.(()=>{})}catch{}}
+// A hidden test browser must not ask: it would take hold of the real mouse on this PC. Dragging looks round there instead
+export const lock=sure=>{if(!touch&&!navigator.webdriver&&!ui.open()&&(sure||!nick?.reply||nick.answer))try{const p=view.requestPointerLock();p?.catch?.(()=>{})}catch{}}
 // the browser can grant the mouse a moment late. If a panel has opened since, hand it straight back.
 document.addEventListener('pointerlockchange',()=>{if(locked()&&ui.open())document.exitPointerLock()})
 export const unlock=()=>{if(locked())document.exitPointerLock();for(const k in keys)keys[k]=false}
@@ -286,6 +315,7 @@ addEventListener('keydown',e=>{
  if(k==='escape'&&ui.open())return ui.close()
  if(ui.open())return
  if(nick){if(nick.reply)if(k==='e'||k==='enter'||k==='y')nick.reply('go');else if(k==='q'||k==='n'||k==='escape')nick.reply('no');return}
+ if(k==='b'){if(!e.repeat){wake();answerBell()}return}
  if(drive){wake();if(k==='e'||k==='enter')return use();if(k==='m')return ui.menu();if(k==='h'&&!e.repeat)return toot();if(k==='c'&&!e.repeat)return swapCam();if(k==='f'&&!e.repeat)return fixCar();if(k===' '||k.startsWith('arrow'))e.preventDefault();keys[k]=true;return}
  wake();if(k==='e'||k==='enter')return use();if(k==='m')return ui.menu();if(k===' '){e.preventDefault();jump=clock+.13;return}if(k==='f'){if(!e.repeat)swing();return}if(k==='g'&&!e.repeat)return grab(true);if(k==='t'&&!e.repeat)return tidyUp()
  if(k==='q')return hold('fists');if('12345'.includes(k)&&G.owned.has(Object.keys(WEAPONS)[k-1]))return hold(Object.keys(WEAPONS)[k-1]);keys[k]=true
@@ -328,6 +358,7 @@ function tipFor(u){if(!u)return '';if(u.act==='desk'){const w=u.desk.worker;retu
 function use(u=aim()){
  if(drive){drive.leaving=true;return}if(nick)return;if(!u){const c=carHere();if(c)return nickCar(c);return grab(true)}
  if(u.act==='desk'){const P=G.people.get(u.desk.worker.id);ui.worker(u.desk.worker.id);return tellBusy(u.desk.worker)}
+ if(u.act==='hire')G.freeDesk={key:G.mode+' '+u.room.project.name.toLowerCase(),i:u.i}
  if(u.act==='hire')return G.mode==='live'?ui.hire(u.room.project):note('On your real projects, this is where you hire someone')
  if(u.act==='launch')return ui.board(u.room.project);if(u.act==='meeting')return ui.meeting();if(u.act==='directory')return ui.directory()
  if(u.act==='take')return hold(G.item===u.item?'fists':u.item)
@@ -348,7 +379,7 @@ let drive=null;const inp={left:0,right:0,gas:0,brake:0}
 function getIn(c,o){
  nick=null;arms.job=null;keyhole(null);ui.thought('');vault=null;release();drive=new Drive(c,G.phys,outside,{crash:bump,mode:camMode});drive.o=o;drive.since=clock;frameOf(c);bits??=new Bits(scene,(x,z)=>outside.floor(x,z));smoke??=new Smoke(scene);smoke.puff(new V(c.x,.9,c.z),new V,.02,0,.02,.4);bits.warm(new V(c.x,.9,c.z));for(const q of c.lights)q.material=outside.flash;setTimeout(()=>{if(!(c.alarm>0))for(const q of c.lights)q.material=MATS.o_optics},220);drive.next=clock+13;G.map=null;arms.root.visible=false;for(const k in inp)inp[k]=0;document.body.classList.add('driving');sfx.clunk();if(c.wreck?.dead){document.body.classList.add('dead');sfx.starter()}else sfx.engine(true)
  setTimeout(()=>$('fade').style.opacity=0,60);if(c.cover)boss(lines(BLIND,o),3);else setTimeout(()=>drive&&boss(lines(AWAY,o),3),900)
- if(Math.random()<.35)outside.ring(c,sfx);if(o.w)setTimeout(()=>drive&&say(o.w.id,lines(TAKEN,o),{wait:5}),4600);setTimeout(()=>hrCome('stolen'),6500);G.stolen=(G.stolen||0)+1
+ if(Math.random()<.35)outside.ring(c,sfx);if(o.w)setTimeout(()=>drive&&say(o.w.id,lines(TAKEN,o),{wait:20}),4600);setTimeout(()=>hrCome('stolen'),6500);G.stolen=(G.stolen||0)+1
 }
 let bits=null,smoke=null,camMode='chase';try{camMode=localStorage.getItem('obskyra.cam')==='hood'?'hood':'chase'}catch{}
 function swapCam(){if(!drive)return;camMode=drive.swap();try{localStorage.setItem('obskyra.cam',camMode)}catch{}}
@@ -402,7 +433,7 @@ function stepDrive(dt){
  const f=Math.abs(D.v)/TOP;if(!dead)sfx.engine(true,stop?0:Math.min(1,(f*3.2)%1*.55+f*.45+gas*.12)*(D.cut>0?.25:1),stop||D.cut>0?0:gas,D.slip);if(frames%6===0)ui.dash(dead?'Engine dead':Math.round(Math.abs(D.v)*2.237)+' mph',dead?pad.used?'LB fix it, Y get out':'F to fix it, E to get out':pad.used?'RT gas, LT brake, A handbrake, X horn, RB camera, Y get out':'WASD to drive, Space handbrake, H horn, C camera, E get out')
  if(!stop&&clock>D.next){D.next=clock+15+Math.random()*12;if(!$('sub').textContent)boss(lines(c.cover?BLIND:DRIVING,D.o))}
  // HR in the road
- if(hr.P&&!hr.P.rag&&hr.state!=='desk'&&hr.state!=='down'&&hr.state!=='up'&&hr.P.root.parent===scene){const R=hr.P.root.position;if(outside.near(c,R).d<.28&&Math.abs(D.v)>.7){const s=Math.sign(D.v),v=new V(Math.sin(D.a)*s,0,Math.cos(D.a)*s);sfx.thud();sfx.crash(2);hr.ran=true;hrDown(v,Math.min(4.6,1.6+Math.abs(D.v)*.3),2.2+Math.min(2,Math.abs(D.v)*.16));addHit()}}
+ if(hr.P&&!hr.P.rag&&hr.state!=='desk'&&hr.state!=='down'&&hr.state!=='rise'&&hr.state!=='up'&&hr.P.root.parent===scene){const R=hr.P.root.position;if(outside.near(c,R).d<.28&&Math.abs(D.v)>.7){const s=Math.sign(D.v),v=new V(Math.sin(D.a)*s,0,Math.cos(D.a)*s);sfx.thud();sfx.crash(2);hr.ran=true;hrDown(v,Math.min(4.6,1.6+Math.abs(D.v)*.3),2.2+Math.min(2,Math.abs(D.v)*.16));addHit()}}
  if(D.leaving&&Math.abs(D.v)<.35){if(getOut())return cam.position.y}
  return p.y
 }
@@ -429,18 +460,20 @@ function stepNick(dt){ // moves you, and gives back how high your eyes are
   if(J.off&&N.answer==='go'){if(N.t>J.off+.55)$('fade').style.opacity=1;if(N.t>J.off+.85){getIn(N.c,N.o);return cam.position.y}}
   else if(J.off&&N.t>J.off+.5){arms.job=null;N.stage='up';N.t=0;const {x,z}=N.L.n;N.from=[p.x,p.z];N.to=[[x*.55,z*.55],[x*.3,z*.3],[x*.12-z*.7,z*.12+x*.7],[x*.12+z*.7,z*.12-x*.7]].map(q=>[p.x+q[0],p.z+q[1]]).find(q=>free(q[0],q[1],.21))||N.from;N.y0=low;sfx.step()}}
  else{const u=ss(N.t,0,.7),k=ss(N.t,.25,1.0);p.x=N.from[0]+(N.to[0]-N.from[0])*k;p.z=N.from[1]+(N.to[1]-N.from[1])*k;eye=N.y0+(tall-N.y0)*u;pitch+=(-.12-pitch)*Math.min(1,dt*4)
-  if(N.t>1.05){nick=null;keyhole(null);G.phys?.place(p.x,p.z,ground(p.x,p.z));const n=G.nicked,w=N.o.w;setTimeout(()=>{if(nick)return;if(n%3===0)hrCome('car');if(w&&Math.random()<.55)say(w.id,line(HAS_SEEN),{wait:4})},Math.max(300,(N.says-1.2)*1e3));return eye}}
+  if(N.t>1.05){nick=null;keyhole(null);G.phys?.place(p.x,p.z,ground(p.x,p.z));const n=G.nicked,w=N.o.w;setTimeout(()=>{if(nick)return;if(n%3===0)hrCome('car');if(w&&Math.random()<.55)say(w.id,line(HAS_SEEN),{wait:20})},Math.max(300,(N.says-1.2)*1e3));return eye}}
  G.phys?.place(p.x,p.z,ground(p.x,p.z));return eye
 }
 const pick=(a,k)=>a[k%a.length]
 const voiceFor=(id,P,w)=>voiceOf(id,w?.sex||P?.sex||'f',w?.seed||3)
 // Everybody talks through the floor, so nobody talks over anybody. more: own (their own words, left as they are), wait, still, began. See hush.js
 export function say(id,text,more={}){return floor.ask({id,text:more.own?text:easy(text),wait:0,...more})}
+// Somebody answers what you just did. They wait their turn, then look at you and say it. many: for bystanders, how many may be waiting already
+function react(P,text,many){const id=P===hr.P?'hr':P.worker.id;return floor.room(id,many)?say(id,text,{wait:30,chat:true,still:()=>P===hr.P||G.people.get(id)===P&&!P.act&&!P.rag}):0}
 const floor=new Floor((q,ways)=>{
  const me=q.id==='boss',P=me?null:q.id==='hr'?hr.P:G.people.get(q.id),w=P?.worker||findWorker(q.id),n=me?'You':w?.name||'',on=ways.begin
  const show=d=>{P?.say(d);subtitle(n,q.text,Math.max(1.4,d));if(P)P.lookUntil=Math.max(P.lookUntil||0,clock+d+1)}
  const d=speak(q.text,me?voiceOf('boss'):voiceFor(q.id,P,w),{...ways,begin:d=>{show(d);on(d)}});show(d||guess(q.text));return d // shown again when the sound really starts, so the mouth fits it
-},hush);setInterval(()=>floor.step(),80)
+},hush);setInterval(()=>floor.step(),80);export const shush=on=>floor.shush(on) // nobody talks while the boss is using Say it
 let subT;function subtitle(n,t,s){const e=$('sub');e.textContent='';const b=document.createElement('b');b.textContent=n;e.append(b,t);clearTimeout(subT);subT=setTimeout(()=>e.textContent='',s*1000+500)}
 let noteT;export function note(t){$('note').textContent=t;clearTimeout(noteT);noteT=setTimeout(()=>$('note').textContent='',4200)}
 let kick=0
@@ -472,11 +505,11 @@ function strike(blow){ // blow: which punch it was, if it was a punch
 // Punches add up. Enough of them close together and down they go.
 function daze(P,k){P.woozy=(clock-(P.woozyAt??-9)<2.2?P.woozy||0:0)+k;P.woozyAt=clock;if(P.woozy<8)return false;P.woozy=0;return true}
 function hurt(P,dir,soft,power,up,text,counted){ // soft: a knock in the seat. Otherwise they go down.
- if(P===hr.P){if(hr.state==='down'||hr.state==='up'&&!hr.said)return;P.lookUntil=clock+5;if(soft){P.knock(dir,Math.max(3,soft));if(may('hit'))say('hr',pick(HRSOFT,G.hits))}else hrDown(dir,power,up);if(!counted)addHit();return}
- P.lookUntil=clock+7;P.awake=clock+50;P.sleepGoal=0;if(text&&(soft||!P.act)&&!may('hit'))text='';if(text)ready4(easy(text),voiceFor(P.worker.id,P,P.worker)) // have it ready by the time they are back on their feet
- if(soft){P.knock(dir,soft);if(P.placeKey==='d')rollChair(P,dir,.22);if(text)setTimeout(()=>say(P.worker.id,text),260)}
- else if(!P.act){const v=dir.clone().add(new V(-dir.z,0,dir.x).multiplyScalar(-.5)).normalize(),c=P.seatProp;P.gestureEnd=0
-  if(c&&G.phys){G.phys.seat(c,false);const at=G.phys.where(c).clone();at.y+=.25;c.warm=true;c.body.applyImpulseAtPoint({x:v.x*c.kg*2.2,y:c.kg*1.1,z:v.z*c.kg*2.2},{x:at.x,y:at.y,z:at.z},true)}else if(P.placeKey==='d')rollChair(P,v,.75)
+ if(P===hr.P){if(hr.state==='down'||hr.state==='rise'||hr.state==='up'&&!hr.said)return;P.lookUntil=clock+5;if(soft){P.knock(dir,Math.max(3,soft));react(P,pick(HRSOFT,G.hits))}else hrDown(dir,power,up);if(!counted)addHit();return}
+ P.lookUntil=clock+7;P.awake=clock+50;P.sleepGoal=0;if(text&&floor.room(P.worker.id))ready4(easy(text),voiceFor(P.worker.id,P,P.worker)) // have it ready by the time they are back on their feet
+ if(soft){P.knock(dir,soft);if(P.placeKey==='d')rollChair(P,dir,.22);if(text)setTimeout(()=>react(P,text),260)}
+ else if(!P.act||/rise|angry|back/.test(P.act.k)){const v=dir.clone().add(new V(-dir.z,0,dir.x).multiplyScalar(-.5)).normalize(),c=P.act?null:P.seatProp,seated=!P.act;P.gestureEnd=0
+  if(c&&G.phys){G.phys.seat(c,false);const at=G.phys.where(c).clone();at.y+=.25;c.warm=true;c.body.applyImpulseAtPoint({x:v.x*c.kg*2.2,y:c.kg*1.1,z:v.z*c.kg*2.2},{x:at.x,y:at.y,z:at.z},true)}else if(seated&&P.placeKey==='d')rollChair(P,v,.75)
   P.ragdoll(v,power,up);P.act={k:'down',t:0,text}}
  if(!counted)addHit()
 }
@@ -485,7 +518,7 @@ function hurt(P,dir,soft,power,up,text,counted){ // soft: a knock in the seat. O
 let grumbleAt=0
 const near=(p,d=9)=>{const k=G.phys.where(p).distanceTo(cam.position);return Math.max(0,1-k/d)}
 function disturb(list,mum){ // whose things are these? mum: somebody was hit too, so leave the talking to them
- sweepUntil=0; for(const p of list){const D=p.desk;if(p.papers&&clock-(p.flew||-9)>1.6){p.flew=clock;papers(G.phys.where(p).clone(),p.papers);sfx.rip()}if(!D)continue;const P=G.people.get(D.worker?.id);if(!P||P.act||P.rag||P.placeKey!=='d')continue;P.awake=clock+50;P.sleepGoal=0;P.lookUntil=clock+5;if(!mum&&clock>grumbleAt&&DESKLINE[p.n]&&may('desk')){grumbleAt=clock+3.2;const t=next(DESKLINE[p.n]);setTimeout(()=>{if(!P.act)say(P.worker.id,t)},350)}}
+ sweepUntil=0; for(const p of list){const D=p.desk;if(p.papers&&clock-(p.flew||-9)>1.6){p.flew=clock;papers(G.phys.where(p).clone(),p.papers);sfx.rip()}if(!D)continue;const P=G.people.get(D.worker?.id);if(!P||P.act||P.rag||P.placeKey!=='d')continue;P.awake=clock+50;P.sleepGoal=0;P.lookUntil=clock+5;if(!mum&&clock>grumbleAt&&DESKLINE[p.n]&&floor.room(P.worker.id,2)){grumbleAt=clock+3.2;const t=next(DESKLINE[p.n]);setTimeout(()=>{if(!P.act)react(P,t,2)},350)}}
 }
 function bill(){const b=$('bill'),n=G.phys?.bill||0;b.hidden=!n;if(n&&b.dataset.n!==String(n)){b.dataset.n=n;b.textContent='£'+n.toLocaleString('en-GB');const s=document.createElement('small');s.textContent=GRIM?'damage, coming out of their wages':'damage';b.append(s)}}
 function popBulb(o){if(!o.lit)return;o.lit=false;if(o.glow)o.glow.visible=false;o.l.getWorldPosition(wp);const at=wp.clone();G.phys.shatter(at,0xf4ecd2,9,.04,null,[.06,.06,.06]);G.phys.spark(at,16);G.phys.bill+=3;bill();sfx.smash();sfx.zap();swingBulb(o,cam.getWorldDirection(new V),4)}
@@ -506,12 +539,12 @@ const hooks={
   if(p.desk){disturb([p])}bill()},
  loosened(p){if(p.wires){G.phys.spark(G.phys.where(p).clone(),18);sfx.zap()}else if(p.n==='Poster')sfx.rip();G.phys.bill+=p.price||0;bill()},
  restored(p){if(p.screen?.smashed){p.screen.smashed=false;p.screen.key=null;clearTimeout(repaint);repaint=setTimeout(paint,30)}p.tipped=false;if(p.water){p.water.visible=true;p.water.material.uniforms.slosh.value=.8}},
- pulled(p){for(const P of G.people.values())if(P.seatProp===p&&!P.act&&!P.rag){cam.getWorldDirection(f1);P.awake=clock+50;P.sleepGoal=0;P.gestureEnd=0;P.ragdoll(new V(-f1.x,0,-f1.z).normalize(),.7,.4);P.act={k:'down',t:0,text:may('hit')?next(NOCHAIR):''};P.seatProp=p;addHit()}},
+ pulled(p){for(const P of G.people.values())if(P.seatProp===p&&!P.act&&!P.rag){cam.getWorldDirection(f1);P.awake=clock+50;P.sleepGoal=0;P.gestureEnd=0;P.ragdoll(new V(-f1.x,0,-f1.z).normalize(),.7,.4);P.act={k:'down',t:0,text:next(NOCHAIR)};P.seatProp=p;addHit()}},
  landing(p,k){const n=near(p,14);if(!n)return;if(k==='land'){sfx.thud();sfx.hit('metal',n);shake=Math.max(shake,.016*n);startle(p)}else if(k==='lid')sfx.hit('plastic',.8*n);else{sfx.hit('metal',.5*n);sfx.ding();if(p.room.near&&n>.3)note('New coffee machine. Please stop doing that.')}},
  landed(v){sfx.step();shake=Math.max(shake,Math.min(.02,v*.002))}}
 let repaint
 function startle(p){ // a crash makes the nearest people look up
- let said=false;for(const P of G.people.values()){if(P.act||P.rag||P.root.getWorldPosition(wp).distanceTo(G.phys.where(p))>6)continue;P.lookUntil=Math.max(P.lookUntil||0,clock+3);P.awake=Math.max(P.awake||0,clock+20);P.startle(.62,Math.random()*.08);if(!said&&clock>grumbleAt&&Math.random()<.45&&may('crash')){said=true;grumbleAt=clock+6;const id=P.worker.id;setTimeout(()=>say(id,next(SHOUTS)),500)}}
+ let said=false;for(const P of G.people.values()){if(P.act||P.rag||P.root.getWorldPosition(wp).distanceTo(G.phys.where(p))>6)continue;P.lookUntil=Math.max(P.lookUntil||0,clock+3);P.awake=Math.max(P.awake||0,clock+20);P.startle(.62,Math.random()*.08);if(!said&&clock>grumbleAt&&Math.random()<.45&&floor.room(P.worker.id,1)){said=true;grumbleAt=clock+6;setTimeout(()=>react(P,next(SHOUTS),1),500)}}
 }
 function grab(toggle){
  const X=G.phys;if(!X||nick||drive)return;if(X.held){if(toggle)letGo();return}cam.getWorldDirection(f1);const p=X.grab(cam.position,f1);if(!p)return;p.carried=true;sfx.pick();disturb([p]);held(p)
@@ -559,18 +592,30 @@ function rollChair(P,dir,far){if(P.placeKey!=='d')return;const c=P.desk.chair,l=
 const sheets=[];{const g=new T.PlaneGeometry(.15,.21),m=new T.MeshStandardMaterial({color:0xf5f6f8,side:T.DoubleSide,roughness:.9});for(let i=0;i<40;i++){const q=new T.Mesh(g,m);q.visible=false;scene.add(q);sheets.push({q,v:new V,s:new V,t:9})}}
 let sheet=0;function papers(p,n){for(let i=0;i<n;i++){const s=sheets[sheet++%sheets.length];s.q.visible=true;s.q.position.copy(p).add(new V((Math.random()-.5)*.4,.1+Math.random()*.2,(Math.random()-.5)*.4));s.v.set((Math.random()-.5)*2.4,1.6+Math.random()*1.6,(Math.random()-.5)*2.4);s.s.set(Math.random()*9,Math.random()*9,Math.random()*9);s.t=0}}
 
+// getting up again, for staff and HR. DOWN: seconds on the floor first. TURN: the longest anybody stands waiting to have their say
+const DOWN=3.2,TURN=40
+function standUp(P,A,y=0){ // from wherever they lie, to a clear bit of floor close by
+ const hip=P.bone('Pelvis').getWorldPosition(new V),len=P.rise(y),R=P.root.position,at=len?{x:R.x,z:R.z}:{x:hip.x,z:hip.z}
+ let to=clearSpot(sees(hip,at)?at:hip);if(!free(to.x,to.z,.2))to=clearSpot(hip);if(!free(to.x,to.z,.2)&&P.desk)to=P.desk.frame.localToWorld(new V(0,0,1.5))
+ if(!len){P.relocate(()=>{R.set(to.x,y,to.z);P.root.rotation.set(0,Math.atan2(cam.position.x-to.x,cam.position.z-to.z),0)});P.blendTo('idle_neutral_01','stand',1.05);A.slide=null;return 1.05}
+ A.slide=Math.hypot(to.x-R.x,to.z-R.z)>.02?[R.x,R.z,to.x,to.z]:null;return len
+}
+function rising(P,A){ // says true once they are standing
+ const u=A.t/A.len;if(A.slide){const k=T.MathUtils.smoothstep(u,.1,.8),[a,b,c,d]=A.slide;P.root.position.x=a+(c-a)*k;P.root.position.z=b+(d-b)*k}
+ P.typeGoal=0;P.look.copy(cam.position);P.lookGoal=u>.7?1:0;if(A.t<A.len-.1)return false;P.play('idle_neutral_01',.6);return true
+}
 // what a knocked-over worker does next
 function recover(P,dt){
  const A=P.act;A.t+=dt
  if(A.k==='shock'){P.typeGoal=0;if(A.t<1.5)return;P.shock=0;P.act=null;const d=P.root.getWorldPosition(new V).sub(P.desk.frame.getWorldPosition(new V)).setY(0).normalize();return hurt(P,d,0,2.4,2.8,A.text)}
  if(A.k==='down'){
-  P.stepRagdoll(dt,G.building.solid);if(A.t<2.3)return
-  const p=P.bone('Pelvis').getWorldPosition(new V),face=Math.atan2(cam.position.x-p.x,cam.position.z-p.z);let x=p.x,z=p.z
-  if(!free(x,z,.2)){const s=P.desk.frame.localToWorld(new V(0,0,1.5));x=s.x;z=s.z}
-  if(G.phys?.covering(x,z).length){const s=clearSpot({x,z});x=s.x;z=s.z} // not inside the sofa
-  P.relocate(()=>{scene.add(P.root);P.root.position.set(x,0,z);P.root.rotation.set(0,face,0)});P.blendTo('gestic_talk_angry_02','stand',1.05);A.k='angry';A.t=0;A.said=false
- }else if(A.k==='angry'){
-  P.look.copy(cam.position);P.lookGoal=1;if(A.t>1&&!A.said){A.said=true;const s=A.text?say(P.worker.id,A.text):0;A.stop=s?1+s:2.2}
+  P.stepRagdoll(dt,G.building.solid);if(A.t<DOWN+P.seed%5*.2)return // flat out for a moment first
+  scene.attach(P.root);A.len=standUp(P,A);A.k='rise';A.t=0
+ }else if(A.k==='rise'){
+  if(!rising(P,A))return;A.k='angry';A.t=0;A.said=false
+ }else if(A.k==='angry'){ // on their feet and facing you until it is their turn to talk
+  P.look.copy(cam.position);P.lookGoal=1
+  if(A.t>.4&&!A.said){A.said=true;A.stop=2.2;if(A.text){const mine=()=>P.act===A&&A.k==='angry';A.stop=TURN;if(!say(P.worker.id,A.text,{wait:TURN-1,chat:true,still:mine,began:d=>{if(!mine())return;A.stop=A.t+d+.6;P.play('gestic_talk_angry_02',.4)}}))A.stop=2.2}}
   const f=Math.atan2(cam.position.x-P.root.position.x,cam.position.z-P.root.position.z);turnTo(P,f,dt*3)
   if(A.t>(A.stop||4)+.3){A.k='back';A.t=0;P.play('walk_neutral_01',.3);if(G.phys){const s=P.placeKey==='d'?P.desk.frame.localToWorld(new V(0,0,.74)):placeFor(P.worker,P.desk).parent.getWorldPosition(new V);for(const p of G.phys.covering(s.x,s.z,.45))if(p!==G.phys.held?.prop)G.phys.tidy(p,false);if(P.placeKey==='d')tidyDesk(P.desk);else if(P.seatProp&&G.phys.moved(P.seatProp)>.05)G.phys.tidy(P.seatProp,false)}}
  }else if(A.k==='back'){
@@ -584,10 +629,11 @@ function turnTo(P,a,k){let d=a-P.root.rotation.y;d=Math.atan2(Math.sin(d),Math.c
 // ---------- HR ----------
 const hr={P:null,state:'desk'}
 async function hrReset(){hr.moving=true;hr.desk=null;const m=await loadModel(HR[0]);hr.moving=false;if(hr.P){hr.P.root.removeFromParent();hr.P.mixer.stopAllAction();hr.P.root.traverse(o=>{if(o.isSkinnedMesh)o.skeleton.dispose()})}hr.room=G.building.rooms.find(r=>r.kind==='hr');const P=hr.P=new Person(m,'f',3);G.phys?.addPerson(P);P.worker={name:'Ms Okafor, HR',sex:'f',seed:3,state:'idle'};hr.state='desk';hr.room.seat.add(P.root);P.mode='sit';P.play('sit_table_idle_neutral_01');ui.refresh()}
-function hrCome(why){if((hr.state!=='desk'&&hr.state!=='aside')||!hr.P)return;hr.why=why;hr.path=null;hr.wait=0;const p=hr.P.root.getWorldPosition(new V);const s=hr.room.flip?1:-1;hr.P.relocate(()=>{scene.add(hr.P.root);hr.P.root.position.set(hr.room.x+1.35*s*-1,0,hr.room.z+s*3.6);hr.P.root.rotation.y=hr.room.flip?PI:0});hr.P.blendTo('walk_neutral_01','stand',.6);hr.state='coming';hr.t=0;note(GRIM?'HR is coming to thank you':'HR has left her office')}
+const hrStays=()=>G.setup?.hr===false // he can switch her off in the menu. She keeps her desk, and sits back down if she is knocked over
+function hrCome(why){if(hrStays()||(hr.state!=='desk'&&hr.state!=='aside')||!hr.P)return;hr.why=why;hr.path=null;hr.wait=0;const p=hr.P.root.getWorldPosition(new V);const s=hr.room.flip?1:-1;hr.P.relocate(()=>{scene.add(hr.P.root);hr.P.root.position.set(hr.room.x+1.35*s*-1,0,hr.room.z+s*3.6);hr.P.root.rotation.y=hr.room.flip?PI:0});hr.P.blendTo('walk_neutral_01','stand',.6);hr.state='coming';hr.t=0;note(GRIM?'HR is coming to thank you':'HR has left her office')}
 function hrTalk(){if(floor.has('hr'))return;if(hr.state!=='desk'&&hr.state!=='aside')return note('She is out looking for you');if(GRIM)sfx.shred();return say('hr',G.hits?next(HRCOUNT).replace('{k}',`${G.hits} ${G.hits===1?'complaint':'complaints'}`):next(HRNONE),{wait:Infinity})}
 // one map of the floor for everybody who has to walk round things
-function nav(){const B=G.building;if(G.map?.of!==B){G.map=new Nav(B.solid,outside?-52.5:-20,B.end+1,-27,27);G.map.of=B}const list=G.phys?.lying()||[];for(const P of [...G.people.values(),hr.P])if(P&&(P.rag||P.act&&P!==hr.P)){const p=P.bone('Pelvis').getWorldPosition(wp);list.push([p.x-.22,p.x+.22,p.z-.22,p.z+.22])}G.map.things(list);return G.map}
+function nav(){const B=G.building;if(G.map?.of!==B){const deep=Math.max(27,...B.rooms.map(r=>r.d+3));G.map=new Nav(B.solid,outside?-52.5:-20,B.end+1,-deep,deep);G.map.of=B}const list=G.phys?.lying()||[];for(const P of [...G.people.values(),hr.P])if(P&&(P.rag||P.act&&P!==hr.P)){const p=P.bone('Pelvis').getWorldPosition(wp);list.push([p.x-.22,p.x+.22,p.z-.22,p.z+.22])}G.map.things(list);return G.map}
 const ground=(x,z)=>outside&&x<FX?outside.floor(x,z):0
 function hrWalk(goal,dt,fast){ // one step along the way there. Says true once there is no more way to go
  const P=hr.P,R=P.root.position,far=Math.hypot(goal.x-R.x,goal.z-R.z);hr.think=(hr.think??0)-dt
@@ -601,15 +647,14 @@ function hrDown(dir,power,up){ // she is not above being knocked over
  const P=hr.P,c=hr.room.chairProp,v=dir.clone().add(new V(-dir.z,0,dir.x).multiplyScalar(-.4)).normalize();if(hr.state==='desk'&&c&&G.phys){G.phys.seat(c,false);c.warm=true;c.body.applyImpulse({x:v.x*c.kg*2,y:c.kg,z:v.z*c.kg*2},true)}
  ui.warning(0);P.gestureEnd=0;P.mixer.timeScale=1;P.lookGoal=0;P.ragdoll(v,power,up);hr.state='down';hr.t=0;hr.path=null;G.floored=(G.floored||0)+1
 }
-function hrLand(){ // a clear bit of floor to stand up on, as near as possible to where she fell
- return clearSpot(hr.P.bone('Pelvis').getWorldPosition(new V))
-}
 function clearSpot(p){for(let r=0;r<2.4;r+=.2)for(let i=0;i<(r?14:1);i++){const x=p.x+Math.cos(i*.449)*r,z=p.z+Math.sin(i*.449)*r;if(free(x,z,.24)&&sees(p,{x,z})&&!G.phys?.covering(x,z).length)return {x,z}}return p}
 function stepHR(dt){
  const P=hr.P;if(!P||hr.moving)return;hr.t=(hr.t||0)+dt;const R=P.root.position
+ if(hrStays()&&(hr.state==='coming'||hr.state==='telling')){hr.state='going';hr.path=null;hr.wait=0;hr.why=null;ui.warning(0)} // switched off while she was out: straight back to her desk
  if(hr.state==='shock'){if(hr.t>1.5){P.shock=0;hr.state='desk';hurt(P,P.root.getWorldPosition(new V).sub(hr.room.g.localToWorld(new V(0,0,-3.4))).setY(0).normalize(),0,2.1,2.4)}}
- else if(hr.state==='down'){P.stepRagdoll(dt,G.building.solid,ground(P.rag.pts[0].p.x,P.rag.pts[0].p.z));if(hr.t>2.4){const s=hrLand();P.relocate(()=>{scene.add(P.root);P.root.position.set(s.x,ground(s.x,s.z),s.z);P.root.rotation.set(0,Math.atan2(cam.position.x-s.x,cam.position.z-s.z),0)});P.blendTo('gestic_talk_angry_02','stand',1.05);hr.state='up';hr.t=0;hr.said=0}}
- else if(hr.state==='up'){P.lookGoal=1;turnTo(P,Math.atan2(cam.position.x-R.x,cam.position.z-R.z),dt*3);if(hr.t>1&&!hr.said){hr.said=1+say('hr',hr.ran?pick(RUNOVER,(G.floored||1)-1):pick(HRDOWN,(G.floored||1)-1),{wait:Infinity});ui.warning(Math.max(1,Math.floor(G.hits/3)),GRIM?'For flooring the head of HR with real commitment.':hr.ran?'For running over the head of HR.':'For knocking over the head of HR.');hr.ran=false;sfx.stamp()}if(hr.said&&hr.t>2.4&&!floor.has('hr')){hr.state='telling';hr.t=5}}
+ else if(hr.state==='down'){P.stepRagdoll(dt,G.building.solid,ground(P.rag.pts[0].p.x,P.rag.pts[0].p.z));if(hr.t>DOWN){const p=P.rag.pts[0].p;scene.attach(P.root);hr.len=standUp(P,hr,ground(p.x,p.z));hr.state='rise';hr.t=0}}
+ else if(hr.state==='rise'){if(rising(P,hr)){hr.state='up';hr.t=0;hr.said=0}}
+ else if(hr.state==='up'){P.lookGoal=1;turnTo(P,Math.atan2(cam.position.x-R.x,cam.position.z-R.z),dt*3);if(hr.t>1&&!hr.said){hr.said=1+say('hr',hr.ran?pick(RUNOVER,(G.floored||1)-1):pick(HRDOWN,(G.floored||1)-1),{wait:Infinity,began:()=>hr.state==='up'&&P.play('gestic_talk_angry_02',.4)});ui.warning(Math.max(1,Math.floor(G.hits/3)),GRIM?'For flooring the head of HR with real commitment.':hr.ran?'For running over the head of HR.':'For knocking over the head of HR.');hr.ran=false;sfx.stamp()}if(hr.said&&hr.t>2.4&&!floor.has('hr')){hr.state='telling';hr.t=5}}
  else if(hr.state==='coming'||hr.state==='going'){
   const s=hr.room.flip?1:-1,home=new V(hr.room.x+1.35*-s,0,hr.room.z+s*4.1),coming=hr.state==='coming',me=drive?outside.near(drive.c,R):cam.position,goal=coming?me:home,far=Math.hypot(goal.x-R.x,goal.z-R.z)
   const tell=()=>{hr.state='telling';hr.t=0;hr.wait=0;P.mixer.timeScale=1;P.stand('gestic_talk_neutral_01');const car=!!hr.why,stole=hr.why==='stolen',k=stole?(G.stolen||1)-1:Math.floor((car?G.nicked:G.hits)/3)-1,L=stole?HRSTOLEN:car?HRCAR:HRL;say('hr',car?pick(L,Math.max(0,k)):k<L.length?L[Math.max(0,k)]:next(L),{wait:Infinity,still:()=>hr.state==='telling'});ui.warning(Math.max(1,Math.floor(G.hits/3)+Math.floor((G.nicked||0)/3)),car?GRIM?'For services to other people’s cars.':stole?'For stealing a car from a member of staff.':'For trying to steal cars from members of staff.':'');sfx.stamp()}
@@ -641,7 +686,9 @@ function buttons(dt){ // the controller, on foot. In the car stepDrive reads it
  if(nick){if(nick.reply){if(h.a)nick.reply('go');else if(h.b)nick.reply('no')}return}if(drive){if(h.start)ui.menu();return}
  if(pad.rx||pad.ry)look(pad.rx*dt*2.7,pad.ry*dt*2);if(h.x)use();if(h.a)jump=clock+.13;if(h.y)grab(true);if(h.b)hold('fists');if(h.rt)swing();if(pad.let.rt)release();if(h.start)ui.menu()
 }
+const spare=navigator.webdriver&&!window.OFFICE_TEST&&!window.OFFICE_FULL // a hidden test browser shares the owner's graphics card, so it draws 30 a second at most
 function frame(t){
+ if(spare&&t-last<30){requestAnimationFrame(frame);return}
  const raw=(t-last)/1000||0;last=t;const dt=Math.min(.05,raw);clock+=dt
  readPad();if(pad.on)buttons(dt);
  let wx=0,wz=0;if(!ui.open()&&!nick&&!drive){
@@ -672,7 +719,7 @@ function frame(t){
   if(close<7||(frames+P.seed)%3===0)P.update(close<7?dt:dt*3,cam)
   if(close<3.5&&P.tap>.6&&P.type>.6&&Math.random()<dt*7)sfx.key(1-close/3.5)
  }
- answering(dt);stepHR(dt);if(GRIM)misery(dt);weather(dt)
+ answering(dt);ringBells(dt);stepHR(dt);if(GRIM)misery(dt);weather(dt)
  for(const s of sheets)if(s.t<6){s.t+=dt;s.v.y-=2.6*dt;s.v.multiplyScalar(Math.exp(-1.1*dt));if(s.q.position.y>.02){s.q.position.addScaledVector(s.v,dt);s.q.rotation.x+=s.s.x*dt;s.q.rotation.y+=s.s.y*dt}else{s.q.position.y=.012+s.s.z*.0008;s.q.rotation.set(-PI/2,0,s.s.z)}if(s.t>=6)s.q.visible=false}
  sun.target.position.set(cam.position.x-Math.sin(yaw)*4,0,cam.position.z-Math.cos(yaw)*4);if(wide){sun.target.position.set(cam.position.x-Math.sin(yaw)*9,0,cam.position.z-Math.cos(yaw)*9);sun.position.copy(sun.target.position).add(wp.set(...(GRIM?[-9,28,11]:[-17,22,15])))}else sun.position.copy(sun.target.position).add(wp.set(1,8.4,.35))
  if(++frames%6===0){const u=ui.open()||drive?null:aim(),mine=u||nick||drive||ui.open()?null:carHere();let loose=null;if(G.phys&&!ui.open()&&!drive&&!G.phys.held){cam.getWorldDirection(f1);const h=G.phys.ray(cam.position,f1,2.7,true);if(h?.prop&&h.prop.smash!=='pane'&&!(h.prop.stuck>30))loose=h.prop}$('dot').hidden=!!nick;$('dot').classList.toggle('on',!!u||!!loose);$('act').classList.toggle('on',!!u||!!mine);const tip=$('tip'),text=nick?'':mine?'Drive '+ownerOf(mine).name+'’s car':tipFor(u),what=nick?'':loose?(loose.heavy?'Tip over ':'Grab ')+(loose.n[1]===loose.n[1].toUpperCase()?loose.n:loose.n.toLowerCase()):'',id=text+'|'+what;if(tip.dataset.t!==id){tip.dataset.t=id;tip.textContent='';for(const [k,t] of [[pad.used?'X':'E',text],[pad.used?'Y':'Right-click',what]])if(t){const w=document.createElement('span');if(!touch){const b=document.createElement('kbd');b.textContent=k;w.append(b)}w.append(t);tip.append(w)}}}
@@ -758,7 +805,7 @@ export async function goTour(){clearInterval(G.timer);G.mode='tour';await useDet
 async function start(){
  const step=n=>$('bar').firstElementChild.style.width=n+'%'
  step(8);makeMaterials();await Promise.all([document.fonts.load('600 40px "Barlow Condensed"'),document.fonts.load('600 20px Barlow'),document.fonts.load('400 20px Barlow')]).catch(()=>{});step(20)
- await loadPhysics().then(()=>G.canSmash=true).catch(e=>console.warn('No physics',e));step(32);await Promise.all([loadPeople(),loadProps(),loadGear().catch(e=>console.warn('No gear',e)),loadClubs().catch(e=>console.warn('No bat or mallet',e)),loadSmoke(),loadPosters().catch(e=>console.warn('No photo posters, so the drawn ones stay',e)),asset('sounds').then(loadClips).catch(e=>console.warn('No recordings',e)),loadBoss().catch(e=>console.warn('No portrait',e)),loadOutside().then(()=>outside=new Outside(scene,pm)).catch(e=>console.warn('No outside',e))]);step(45);await arms.load();arms.hold('fists');step(60)
+ await loadPhysics().then(()=>G.canSmash=true).catch(e=>console.warn('No physics',e));step(32);await Promise.all([loadPeople(),loadProps(),loadGear().catch(e=>console.warn('No gear',e)),loadClubs().catch(e=>console.warn('No bat or mallet',e)),loadSmoke(),loadBells().catch(e=>console.warn('No bells',e)),loadPosters().catch(e=>console.warn('No photo posters, so the drawn ones stay',e)),asset('sounds').then(loadClips).catch(e=>console.warn('No recordings',e)),loadBoss().catch(e=>console.warn('No portrait',e)),loadOutside().then(()=>outside=new Outside(scene,pm)).catch(e=>console.warn('No outside',e))]);step(45);await arms.load();arms.hold('fists');step(60)
  if(location.protocol.startsWith('http')&&!location.search.includes('tour'))await goLive(true);if(G.mode!=='live')await goTour();step(75)
  const first=[...new Set(G.projects.flatMap(p=>p.workers.map(w=>w.model)))].slice(0,touch?5:10);let n=0;await Promise.all(first.map(m=>loadModel(m).then(g=>{ready[m]=g;step(75+25*++n/first.length)})))
  setQuality(G.quality);staff();cullRooms();G.booted=true;recipes();cam.updateMatrixWorld(true);G.allNow=true;cullRooms();G.allNow=false;loadRooms();const extra=Object.values(ready).map(m=>{const P=new Person(m,'f',1);P.root.position.set(cam.position.x+2,0,cam.position.z);scene.add(P.root);return P});if(composer)composer.render(0);else renderer.render(scene,cam);for(const P of extra){P.root.removeFromParent();P.mixer.stopAllAction();P.root.traverse(o=>{if(o.isSkinnedMesh)o.skeleton.dispose()})}await readyRooms();$('boot').style.opacity=0;setTimeout(()=>$('boot').remove(),700)
@@ -766,6 +813,6 @@ async function start(){
  if(!G.setup?.done&&(!window.OFFICE_TEST||window.OFFICE_WELCOME))setTimeout(()=>ui.welcome(),500)
  $('held').textContent='';if(!touch)note(G.mode==='tour'?'This is the tour. Use Start.cmd for your real projects.':'Click to look around. Tab opens the directory.')
 }
-if(window.OFFICE_TEST)G.turn=(a,b)=>look(a,b);if(window.OFFICE_TEST)Object.assign(window,{heard,wake,boss,view,out:()=>outside,air:()=>air,drops,postersUp,visit2:r=>pose(r.x,r.z+(r.flip?1.3:-1.3),r.flip?PI:0,-.2),setData,grab,toss,letGo,tidyUp,strike,popBulb,upkeep,jumpNow:()=>jump=clock+.13,resizeKeep:()=>{const u=view.toDataURL?0:0;frame(window.__t+=16)},snap:()=>{resize();window.__t=(window.__t||0)+16;frame(window.__t);return view.toDataURL('image/jpeg',.9)},T,G,cam,scene,pose,frame,ui,staff,floor,swing,hold,say,hr,callMeeting,zone,free,renderer,aim,use,setQuality,keys,visit,goLive,nav,carHere,driving:()=>drive,getIn,swapCam,bits:()=>bits,smoke:()=>smoke,fixCar,die,getOut,inp,pad,nickNow:()=>nick,hrFake:w=>hrCome(w),mouse:d=>d?swing():release(),visitDesk:D=>{const at=D.frame.localToWorld(new V(.95,0,.95)),to=D.frame.localToWorld(new V(0,0,.72));pose(at.x,at.z,Math.atan2(at.x-to.x,at.z-to.z),-.15)},step:(n,ms=16)=>{G.skipDraw=true;for(let i=0;i<n;i++){window.__t=(window.__t||0)+ms;frame(window.__t)}G.skipDraw=false}})
+if(window.OFFICE_TEST)G.turn=(a,b)=>look(a,b);if(window.OFFICE_TEST)Object.assign(window,{rung,heard,wake,boss,view,out:()=>outside,air:()=>air,drops,postersUp,visit2:r=>pose(r.x,r.z+(r.flip?1.3:-1.3),r.flip?PI:0,-.2),setData,grab,toss,letGo,tidyUp,strike,popBulb,upkeep,jumpNow:()=>jump=clock+.13,resizeKeep:()=>{const u=view.toDataURL?0:0;frame(window.__t+=16)},snap:()=>{resize();window.__t=(window.__t||0)+16;frame(window.__t);return view.toDataURL('image/jpeg',.9)},T,G,cam,scene,pose,frame,ui,staff,floor,swing,hold,say,hr,callMeeting,zone,free,renderer,aim,use,setQuality,keys,visit,goLive,nav,carHere,driving:()=>drive,getIn,swapCam,bits:()=>bits,smoke:()=>smoke,fixCar,die,getOut,inp,pad,nickNow:()=>nick,hrFake:w=>hrCome(w),mouse:d=>d?swing():release(),visitDesk:D=>{const at=D.frame.localToWorld(new V(.95,0,.95)),to=D.frame.localToWorld(new V(0,0,.72));pose(at.x,at.z,Math.atan2(at.x-to.x,at.z-to.z),-.15)},step:(n,ms=16)=>{G.skipDraw=true;for(let i=0;i<n;i++){window.__t=(window.__t||0)+ms;frame(window.__t)}G.skipDraw=false}})
 start().catch(e=>{console.error(e);$('boot').querySelector('p').textContent='The office could not start: '+e.message;$('boot').querySelector('p').className='err'})
-$('menu').onclick=()=>{wake();ui.open()==='menu'?ui.close():ui.menu()};$('dir').onclick=()=>{wake();ui.open()==='directory'?ui.close():ui.directory()};$('back').onclick=()=>ui.close()
+$('menu').onclick=()=>{wake();ui.open()==='menu'?ui.close():ui.menu()};$('dir').onclick=()=>{wake();ui.open()==='directory'?ui.close():ui.directory()};$('back').onclick=()=>ui.close();$('bell').onclick=()=>{wake();answerBell()}

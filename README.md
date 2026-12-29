@@ -22,8 +22,11 @@ Claude jobs run through Claude Code, which needs a paid Claude plan. Being signe
 It opens as a sweatshop. For the clean office: Menu, Working conditions, Nice office. This only changes how it looks. Your real jobs run exactly the same.
 Staff whose chats finished over two days ago sleep at their desks. The air horn in Equipment wakes the room.
 
+## Talk instead of typing
+Double-click **Add listening.cmd** once (about 700 MB, needs Python installed), then start the office again. **Say it** then types your words as you speak. It all happens on this PC. If it hears nothing, pick your microphone in the list under the box.
+
 ## Controls
-WASD walk, Shift run, Space jump, mouse look, E use, Tab directory, M menu, Esc free the mouse.
+WASD walk, Shift run, Space jump, mouse look, E use, Tab directory, M menu, B go to whoever has finished, Esc free the mouse.
 
 - **Click or F**: punch or swing. Four quick clicks finish with a knockdown.
 - **Hold the button, bare hands**: a flurry. Keep it up and they go down. Let go for the uppercut.
@@ -36,7 +39,7 @@ Everything also puts itself back: screens and keyboards after about 7 seconds, t
 Hands type only while a real job is running.
 
 ## Outside
-The lobby has a way out to the car park and the street. The directory has a shortcut. The sweatshop has the old brick building. The nice office has a modern one with sliding glass doors. Bins and chairs can be thrown about, cars set off their alarms if you hit them, and HR will come out after you.
+The lobby has a way out to the car park and the street. The directory has a shortcut. The sweatshop has the old brick building. The nice office has a modern one with sliding glass doors. Bins and chairs can be thrown about, cars set off their alarms if you hit them, and HR will come out after you. To keep her at her desk, open the menu and untick **HR comes out of her office**.
 
 Stand next to any car and press **E**. He picks the lock, then asks himself whether he is really going to steal it. That part is up to you.
 

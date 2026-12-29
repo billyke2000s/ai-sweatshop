@@ -8,6 +8,7 @@ export const CAST=[
  ['Male_Adult_04','m'],['Female_Adult_05','f'],['Male_Adult_08','m'],['Female_Adult_07','f'],['Male_Adult_06','m'],
  ['Female_Adult_13','f'],['Male_Adult_12','m'],['Female_Adult_08','f'],['Male_Adult_13','m'],['Female_Adult_14','f'],
  ['Male_Adult_16','m'],['Female_Adult_03','f'],['Male_Adult_02','m'],['Male_Adult_17','m']]
+const RISES=['back_1','back_2','front_1','front_2','side_1','side_2']
 export const HR=['Business_Female_01','f']
 export const NAMES={m:['Marcus','Danny','Owen','Theo','Ravi','Callum','Jonah','Miles','Tariq','Lewis','Noel','Idris','Pete','Howard'],f:['Priya','Hannah','Grace','Zoe','Nadia','Ellie','Carmen','Freya','Imani','Robyn','Tess','Maya','Joan','Leila']}
 
@@ -28,7 +29,7 @@ function readClips(buf){
  }
  return out
 }
-export async function loadPeople(){clipSet??=readClips(await asset('clips'))}
+export async function loadPeople(){clipSet??={...readClips(await asset('clips')),...await asset('getup').then(readClips).catch(e=>(console.warn('No getting up',e),{}))}}
 const SKIN_DEPTH=new T.MeshDepthMaterial
 export function loadModel(name){
  return models[name]??=asset(name).then(buf=>new GLTFLoader().parseAsync(buf.slice(0),'')).then(g=>{
@@ -161,10 +162,20 @@ export class Person{
   const p=this.base.getWorldPosition(new V),w=this.base.getWorldQuaternion(new Qn);fn();this.root.updateMatrixWorld(true)
   this.base.position.copy(this.base.parent.worldToLocal(p));this.base.quaternion.copy(this.base.parent.getWorldQuaternion(new Qn).invert().multiply(w));this.root.updateMatrixWorld(true)
  }
+ // Off the floor the way a real person does it, from however they landed. The recordings end standing at the root and facing its front,
+ // so turning the root until the first picture lies where the body lies is all it takes. Gives back how many seconds it lasts, or 0 if the recordings are missing
+ rise(y=0){
+  const world=this.base.getWorldQuaternion(new Qn),hip=this.base.getWorldPosition(new V);let best=null
+  for(const k of RISES){const c=this.clip('up_'+k),r=c?.tracks.find(t=>t.name==='Bip01.quaternion');if(!r)continue
+   q.fromArray(r.values).invert().premultiply(world);const s=Math.hypot(q.y,q.w)+Math.random()*.05;if(!best||s>best.s)best={s,k:'up_'+k,c,a:2*Math.atan2(q.y,q.w)}}
+  if(!best)return 0
+  const p=new V().fromArray(best.c.tracks.find(t=>t.name==='Bip01.position').values).applyAxisAngle(UP,best.a)
+  this.relocate(()=>{this.root.position.set(hip.x-p.x,y,hip.z-p.z);this.root.rotation.set(0,best.a,0)});this.endRagdoll(best.k,'stand',true);this.blend.d=.9;return best.c.duration
+ }
  blendTo(clipName,mode,d=.7){this.endRagdoll(clipName,mode);this.blend.d=d}
- endRagdoll(clipName,mode){ // blend from the floor back into an animation
+ endRagdoll(clipName,mode,once=false){ // blend from the floor back into an animation
   const from=[];this.rig.traverse(o=>{if(o.isBone||o===this.base)from.push([o,o.quaternion.clone(),o.position.clone()])})
-  this.blend={from,t:0,d:.95};this.rag=null;this.mode=mode;this.gestureEnd=0;this.hasSaved=false;this.play(clipName,0)
+  this.blend={from,t:0,d:.95};this.rag=null;this.mode=mode;this.gestureEnd=0;this.hasSaved=false;this.play(clipName,0,once)
  }
  update(dt,cam){
   this.time+=dt

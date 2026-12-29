@@ -28,6 +28,7 @@ export const took=w=>{const s=Math.max(0,Date.now()/1000-(w.began||w.stamp||0));
 const coded=t=>/[{}<>=;`\\|]|\w\(|\w\.(js|py|css|html|json|md|ts)\b/i.test(t||'')
 export const nowOf=w=>w.state==='working'?w.steps?.at(-1)?.text||(w.tool==='tour'?w.notes?.at(-1):w.kind==='seen'?'Working in its own window':'')||'Getting started':w.state==='queued'?w.why||'Waiting for a turn':w.say&&!coded(w.say)?'“'+w.say+'”':({ready:'Finished. Go and have a look',stuck:'Needs your help',stopped:'Stopped part way',idle:'Waiting for a job'})[w.state]||'Finished'
 const ORDER=['working','stuck','queued','ready','stopped','done','idle']
+export const EMPTY='No one is currently working here',nobody=p=>!p.workers.some(w=>w.state==='working')
 export const lineUp=p=>[...p.workers].sort((a,b)=>ORDER.indexOf(a.state)-ORDER.indexOf(b.state)||b.stamp-a.stamp)
 // ChatGPT stands in when Claude's allowance runs out. The server says so in w.cover, and in G.out who is out and until when.
 export const covering=w=>!w.cover?'':w.state==='working'?'ChatGPT is covering for Claude':'ChatGPT did this one'
@@ -55,9 +56,10 @@ export function paintWall(s,r,{tour,feed,teamLine,teamTint,outLine}){
  const c=s.c,W=c.canvas.width,H=c.canvas.height,L=Math.round(W*.59),top=66;c.textAlign='left';c.textBaseline='alphabetic';c.fillStyle='#0d1320';c.fillRect(0,0,W,H)
  // the name, and how the room is doing
  c.fillStyle='#151d2c';c.fillRect(0,0,W,top);c.fillStyle=r.css;c.fillRect(0,top-5,W,5)
- const count=k=>p.workers.filter(w=>w.state===k).length,sum=['working','stuck','queued','ready'].filter(count).map(k=>count(k)+' '+LABEL[k].toLowerCase()).join('   ')||'Nobody is working'
- c.font=`600 25px ${BODY}`;const sw=Math.min(c.measureText(sum).width,W*.55);c.fillStyle=count('working')?TINT.working:count('stuck')?TINT.stuck:'#c4cfdf';c.fillText(fit(c,sum,W*.55,25,BODY,14),W-sw-22,42)
- c.fillStyle='#fff';c.fillText(fit(c,p.name,W-sw-70,44,HEAD,24),22,46)
+ const count=k=>p.workers.filter(w=>w.state===k).length,sum=['working','stuck','queued','ready'].filter(count).map(k=>count(k)+' '+LABEL[k].toLowerCase()).join('   ')
+ c.font=`600 25px ${BODY}`;const none=nobody(p),sw=Math.min(c.measureText(sum).width,W*(none?.3:.55));c.fillStyle=count('working')?TINT.working:count('stuck')?TINT.stuck:'#c4cfdf';c.fillText(fit(c,sum,W*(none?.3:.55),25,BODY,14),W-sw-22,42)
+ c.font=`600 22px ${BODY}`;const ew=none?c.measureText(EMPTY).width+50:0,nm=fit(c,p.name,W-sw-70-ew,44,HEAD,24);c.fillStyle='#fff';c.fillText(nm,22,46)
+ if(none){const x=22+c.measureText(nm).width+18;c.fillStyle='#2b364a';box(c,x,13,ew-8,36,18);c.fill();c.fillStyle=TINT.idle;c.beginPath();c.arc(x+18,31,5,0,7);c.fill();c.fillStyle='#e6ebf3';c.font=`600 22px ${BODY}`;c.fillText(EMPTY,x+31,39)} // beside the name, whenever no job is running in this room
  // pictures
  const strip=P.length>1?88:0,cap=62,ph=H-top-cap-strip
  if(P.length){

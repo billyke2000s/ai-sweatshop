@@ -15,6 +15,9 @@ const any=(a,k)=>a[((k%a.length)+a.length)%a.length],fuzz=k=>{const x=Math.sin(k
 export const ACCENTS=[0xf0a04b,0x4fb3a5,0x8d86e0,0xe0708a,0x5a9be0,0xa9bf5a]
 const CARPETS=['carpetA','carpetC','carpetB','carpetD']
 
+// Desks stand in pairs and at least one is always free, so there is somewhere to hire the next person. The room gets longer to fit them
+export const seatsFor=p=>Math.max(4,2*Math.ceil((p.workers.length+1)/2))
+
 export class Building{
  constructor(scene,outside){this.outside=outside;this.group=new T.Group;scene.add(this.group);this.rooms=[];this.solid=[];this.doors=[];this.hot=[];this.signs=[];this.desks=[];this.vacant=[];this.chairs=[];this.disposables=[];this.bulbs=[];this.cctv=[];this.drips=[];this.loose=[];this.extra=[]}
  wall(x0,x1,z0,z1,h=H,see=false,soft=false){this.solid.push([Math.min(x0,x1),Math.max(x0,x1),Math.min(z0,z1),Math.max(z0,z1),h,see,soft])}
@@ -25,7 +28,7 @@ export class Building{
  touch(r,x,y,z,w,h,d,data){const m=new T.Mesh(new T.BoxGeometry(w,h,d));m.visible=false;m.position.set(x,y,z);r.g.add(m);m.userData=data;this.hot.push(m);return m}
  sign(r,...a){const s=new Sign(r.g||r,...a);this.signs.push(s);return s}
  build(projects){startPosters();this.spare=GRIM?0:Math.max(0,OFFICE.length-3*projects.length)
-  const seats=p=>Math.max(4,p.workers.length+p.workers.length%2),list=projects.map(p=>({kind:'team',project:p,seats:seats(p),w:WIDE,d:Math.max(GRIM?8.6:11.4,3.7+GAP*Math.ceil(seats(p)/2)+1.2)}))
+  const list=projects.map(p=>({kind:'team',project:p,seats:seatsFor(p),w:WIDE,d:Math.max(GRIM?8.6:11.4,3.7+GAP*Math.ceil(seatsFor(p)/2)+1.2)}))
   const core=[{kind:'hr',name:'Human Resources',w:6,d:6},{kind:'meeting',name:'Meeting Room',w:9.4,d:7},{kind:'kit',name:'Equipment',w:6,d:6},{kind:'lounge',name:GRIM?'Break Room':'Lounge',w:10,d:7.6}]
   const north=[],south=[...core];let nx=0,sx=core.reduce((a,r)=>a+r.w,0)
   for(const r of list){if(nx<=sx){north.push(r);nx+=r.w}else{south.push(r);sx+=r.w}}
@@ -145,7 +148,7 @@ export class Building{
   r.screen=this.sign(r,0,1.62,-d+.176,4.36,2.36,0,{px:250});b.loose({n:'Wall screen',kg:60,stuck:1e9,smash:'crt',snd:'glass',price:900,screen:r.screen,attach:[r.screen.mesh]},()=>b.soft(0,1.62,-d+.14,4.5,2.5,.06,COL.black,'gloss',.02));this.touch(r,0,1.6,-d+.3,4.5,2.6,.4,{act:'launch',room:r,tip:'Look at the board'})
   if(!GRIM)for(let i=0;i<3;i++)this.poster(r,(i%2?1:-1)*(r.w/2-.075),2.44,-1.05-(i>1?GAP*2.02:0),i%2?-PI/2:PI/2)
   if(!GRIM)for(const s of [-1,1])for(let i=0;i<9;i++)b.box(s*(2.55+i*.1),1.4,-d+.09,.05,2.75,.05,i%2?COL.oak:COL.walnut,'satin')
-  for(let i=0;i<r.seats;i++){const w=p.workers[i]||null,s=i%2?1:-1,z=-2.55-GAP*Math.floor(i/2);this.desk(r,s*(r.w/2-.62),z,s<0?PI/2:-PI/2,w,i)}
+  for(let i=0;i<r.seats;i++){const w=(p.seating||p.workers)[i]||null,s=i%2?1:-1,z=-2.55-GAP*Math.floor(i/2);this.desk(r,s*(r.w/2-.62),z,s<0?PI/2:-PI/2,w,i)}
   if(GRIM)return this.teamGrim(r)
   b.at(0,0,-Math.min(4.3,d/2),0,()=>{b.shade(0,0,3.4,1.6);b.loose({n:'Planter box',kg:28,snd:'wood',price:140,box:[0,.25,0,2.4,.5,.5]},()=>{b.soft(0,.24,0,2.4,.48,.5,COL.oak,'satin',.02);b.box(0,.485,0,2.3,.02,.4,0x2f241d,'matte')});for(let i=0;i<7;i++)plantlet(b,-.99+i*.33,.497,.05*(i%2),1.05+.2*(i%2),i)});this.soft(r,0,-Math.min(4.3,d/2),2.4,.5,.5)
   if(r.seats<=4){sofa(b,-r.w/2+.62,-d+2,PI/2,1.9,0x55657f);this.soft(r,-r.w/2+.62,-d+2,.95,1.9,.8);planter(b,-r.w/2+.5,-d+.55,1.35);sofa(b,r.w/2-.62,-d+2,-PI/2,1.9,0x55657f);this.soft(r,r.w/2-.62,-d+2,.95,1.9,.8);planter(b,r.w/2-.5,-d+.55,1.35)}
@@ -184,7 +187,7 @@ export class Building{
    D.chairProp=chairAt(b,0,.74,PI,'',{desk:D,under:seat})
   })
   D.chair=new T.Object3D;D.chair.position.copy(seat.position);D.chair.rotation.y=PI;D.chair.prop=D.chairProp;f.add(D.chair);this.chairs.push(D.chair)
-  const u=worker?{act:'desk',desk:D,tip:''}:{act:'hire',room:r,tip:'Free desk'};this.touch(holder,0,1.05,-.1,1.9,1.5,.8,u);D.body=this.touch(holder,0,.85,.72,.75,1.5,.75,u)
+  const u=worker?{act:'desk',desk:D,tip:''}:{act:'hire',room:r,i,tip:'Free desk'};this.touch(holder,0,1.05,-.1,1.9,1.5,.8,u);D.body=this.touch(holder,0,.85,.72,.75,1.5,.75,u)
   this.soft(r,x,z,1.2,2.16,1.3,true)
   ;(worker?this.desks:this.vacant).push(D)
  }
