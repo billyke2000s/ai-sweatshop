@@ -12,7 +12,7 @@ DATA = Path(os.environ.get('OFFICE_DATA') or BASE / 'office-data')
 STORE, PICS = DATA / 'office.json', DATA / 'pictures'
 WINDOWS = os.name == 'nt'
 HOME = Path(os.environ.get('OFFICE_HOME') or Path.home())
-PHONE = '--phone' in sys.argv
+PHONE = False                                       # off every time the office opens. let_phone() changes it, from the menu
 MAX_ROOM, DAYS, MAX_CHATS, MAX_FILES = 8, 90, 40, 400
 sys.path.insert(0, str(DATA / 'libs'))
 PICS.mkdir(parents=True, exist_ok=True)
@@ -2123,9 +2123,12 @@ def act(b, at_pc=False):
                 raise ValueError('Double-click "%s" in the Obskyra Studio folder' % script.name)
             os.startfile(str(script), cwd=str(BASE))
         return {}
-    if op in ('drives', 'keep'):
+    if op in ('drives', 'keep', 'phone'):
         if not at_pc:
             raise ValueError('Do this on the PC itself, not on your phone')
+        if op == 'phone':
+            let_phone(b.get('on') is True)
+            return {}
         if op == 'drives':
             return {'drives': drives()}
         if 'part' in keeping:
@@ -2367,6 +2370,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = not WINDOWS
+    def server_bind(self):                          # the usual one also looks up this PC's name, which can take seconds
+        http.server.socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 def lan_address():
     with contextlib.suppress(OSError), socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
@@ -2374,20 +2380,41 @@ def lan_address():
         return s.getsockname()[0]
     return '127.0.0.1'
 
-def main():
-    global here, lan, phone_url, office_port, node_there
-    where = '0.0.0.0' if PHONE else '127.0.0.1'
+phone_door, lan, phone_url = None, '', ''
+def let_phone(on):
+    """Opens or shuts a second door for phones on the same Wi-Fi. The PC's own door never changes.
+    Every opening gets a new key, so an old address stops working for good."""
+    global PHONE, KEY, phone_door, lan, phone_url
+    PHONE, KEY = False, secrets.token_urlsafe(24)
+    if phone_door:
+        phone_door.shutdown()
+        phone_door.server_close()
+        phone_door = None
+    if not on:
+        return
+    at = lan_address()
+    if at == '127.0.0.1':
+        raise ValueError('This PC is not on a network. Connect it to the same Wi-Fi as your phone first.')
     try:
-        server = Server((where, 8777), Handler)
+        door = Server((at, office_port), Handler)
     except OSError:
-        server = Server((where, 0), Handler)
+        door = Server((at, 0), Handler)
+    lan = '%s:%d' % (at, door.server_address[1])
+    phone_url = 'http://%s/?key=%s' % (lan, KEY)
+    phone_door, PHONE = door, True
+    threading.Thread(target=door.serve_forever, daemon=True).start()
+
+def main():
+    global here, office_port, node_there
+    try:
+        server = Server(('127.0.0.1', 8777), Handler)
+    except OSError:
+        server = Server(('127.0.0.1', 0), Handler)
     port = office_port = server.server_address[1]
     node_there = bool(node() and browser_kind())
     with lock:
         home_room()
     here = {'127.0.0.1:%d' % port, 'localhost:%d' % port}
-    lan = '%s:%d' % (lan_address(), port)
-    phone_url = 'http://%s/?key=%s' % (lan, KEY)
     for n in TOOLS:
         check(n)
     threading.Thread(target=watch, daemon=True).start()
@@ -2396,8 +2423,7 @@ def main():
     if TOOLS['codex']:
         threading.Thread(target=codex_hands, args=(TOOLS['codex'],), daemon=True).start()
     print('\n  Obskyra Studio is open at http://127.0.0.1:%d' % port)
-    if PHONE:
-        print('  On your phone, on the same Wi-Fi:  %s\n  Anyone with that address can give your staff jobs, so keep it to yourself.' % phone_url)
+    print('  To use your phone too, press M in the office and tick "Let my phone in".')
     for n, label in (('codex', 'Codex'), ('claude', 'Claude Code')):
         print('  %-12s %s' % (label, 'found' if TOOLS[n] else 'not found yet. In the office, press M and pick %s under Connected' % label))
     print('\n  Leave this window open. Close it to shut the office and stop any running jobs.\n', flush=True)

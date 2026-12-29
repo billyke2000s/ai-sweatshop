@@ -2,10 +2,12 @@
 title Obskyra Studio
 cd /d "%~dp0"
 set PY=
-where py >nul 2>nul && set PY=py -3
+if exist python\python.exe set PY=python\python.exe
+if not defined PY (where py >nul 2>nul && set PY=py -3)
 if not defined PY (where python >nul 2>nul && set PY=python)
+if defined PY (%PY% -c "import sys; sys.exit(sys.version_info<(3,10))" >nul 2>nul || set PY=)
 if not defined PY (
-  echo Python is needed. Get it free from https://www.python.org/downloads/ and tick "Add python.exe to PATH".
+  echo Python 3.10 or newer is needed. Get it free from https://www.python.org/downloads/ and tick "Add python.exe to PATH".
   pause
   exit /b 1
 )

@@ -1,0 +1,42 @@
+# Runs on GitHub when a version tag arrives. Packs the office with its own Python, so nobody has to install that first.
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHON: https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip
+      SHA: 52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pack it
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/out/AI Sweatshop"
+          mkdir -p "$out"
+          git archive HEAD | tar -x -C "$out"
+          rm -rf "$out/.github" "$out/.gitattributes" "$out/.gitignore"
+          curl -fsSL -o "$RUNNER_TEMP/python.zip" "$PYTHON"
+          echo "$SHA  $RUNNER_TEMP/python.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/python.zip" -d "$out/python"
+          cd "$RUNNER_TEMP/out"
+          zip -qr "$RUNNER_TEMP/AI-Sweatshop.zip" "AI Sweatshop"
+      - name: Put it up
+        run: |
+          cat > "$RUNNER_TEMP/notes.md" <<'END'
+          **For Windows 10 and 11.**
+
+          1. Download **AI-Sweatshop.zip** below.
+          2. Right-click it and choose **Extract All**. Do not run it from inside the zip.
+          3. Open the folder and double-click **Start.cmd**. If Windows warns you, press **More info**, then **Run anyway**.
+
+          Your browser opens the office. Python is already inside, so there is nothing to install to look round.
+          To give staff real jobs, press **M** and connect Claude or ChatGPT. Each needs its own free program and your own plan.
+          To use your phone as well, press **M** and tick **Let my phone in**.
+          END
+          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/AI-Sweatshop.zip" --title "AI Sweatshop ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"

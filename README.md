@@ -3,12 +3,15 @@
 A walk-around office where your Codex and Claude Code jobs sit at desks.
 
 ## Start
-1. On this page press **Code**, then **Download ZIP**. Unzip the whole folder somewhere normal, such as Documents.
-2. Double-click **Start.cmd**. It needs Python 3.10 or newer. The office opens in your browser.
+For Windows 10 and 11.
+
+1. Get **AI-Sweatshop.zip** from the [newest release](../../releases/latest). Right-click it, choose **Extract All**, and put the folder somewhere normal, such as Documents.
+2. Double-click **Start.cmd**. The office opens in your browser. If Windows warns you, press **More info**, then **Run anyway**.
 3. Leave the black window open. Closing it stops any jobs you started here.
 
+The release comes with Python inside. If you use **Code**, **Download ZIP** instead, you need Python 3.10 or newer.
 `index.html` on its own is the tour. Nothing in the tour is real.
-**Start for phone.cmd** also prints an address for your phone on the same Wi-Fi. Windows may ask to allow it: private networks only. Anyone with that address can give your staff jobs.
+**On your phone**: press M and tick **Let my phone in**. It shows an address to open on the same Wi-Fi. Windows may ask to allow it: private networks only. Anyone with that address can give your staff jobs. Untick it and the address stops working. It is off each time the office opens.
 
 ## Connect Claude and ChatGPT
 Press M in the office. Under **Connected**, pick Claude or ChatGPT and press the Connect button. A black window opens, then your web browser asks you to sign in. The office notices by itself. **Send a test message** proves it works with one short real answer.
