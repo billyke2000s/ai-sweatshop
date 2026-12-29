@@ -1,0 +1,79 @@
+# AI Sweatshop
+
+A walk-around office where your Codex and Claude Code jobs sit at desks.
+
+## Start
+1. On this page press **Code**, then **Download ZIP**. Unzip the whole folder somewhere normal, such as Documents.
+2. Double-click **Start.cmd**. It needs Python 3.10 or newer. The office opens in your browser.
+3. Leave the black window open. Closing it stops any jobs you started here.
+
+`index.html` on its own is the tour. Nothing in the tour is real.
+**Start for phone.cmd** also prints an address for your phone on the same Wi-Fi. Windows may ask to allow it: private networks only. Anyone with that address can give your staff jobs.
+
+## Connect Claude and ChatGPT
+Press M in the office. Under **Connected**, pick Claude or ChatGPT and press the Connect button. A black window opens, then your web browser asks you to sign in. The office notices by itself. **Send a test message** proves it works with one short real answer.
+You can also double-click **Connect Claude.cmd** or **Connect Codex.cmd** in this folder.
+Claude jobs run through Claude Code, which needs a paid Claude plan. Being signed in on the Claude website or in the app does not count here. If you have the Claude desktop app, the office can use the copy of Claude Code that comes with it.
+
+## Working conditions
+It opens as a sweatshop. For the clean office: Menu, Working conditions, Nice office. This only changes how it looks. Your real jobs run exactly the same.
+Staff whose chats finished over two days ago sleep at their desks. The air horn in Equipment wakes the room.
+
+## Controls
+WASD walk, Shift run, Space jump, mouse look, E use, Tab directory, M menu, Esc free the mouse.
+
+- **Click or F**: punch or swing. Four quick clicks finish with a knockdown.
+- **Hold the button, bare hands**: a flurry. Keep it up and they go down. Let go for the uppercut.
+- **Hold right click, or G**: pick something up. Click throws it.
+- **T**: put the whole office back.
+- **Q**: put the bat away.
+
+Fridges, lockers and desks are too heavy to lift. Grab one, then click to bring it down. Break a window, then jump at the gap to climb through.
+Everything also puts itself back: screens and keyboards after about 7 seconds, the rest of a desk after 12, anything else within a minute. The damage bill is only for show. Wrecking the place never touches your files or stops a job.
+Hands type only while a real job is running.
+
+## Outside
+The lobby has a way out to the car park and the street. The directory has a shortcut. The sweatshop has the old brick building. The nice office has a modern one with sliding glass doors. Bins and chairs can be thrown about, cars set off their alarms if you hit them, and HR will come out after you.
+
+Stand next to any car and press **E**. He picks the lock, then asks himself whether he is really going to steal it. That part is up to you.
+
+If you go for it you can drive it round the car park and the street:
+
+- **PC**: WASD, Space for the handbrake, H for the horn, E to get out
+- **Controller**: right trigger gas, left trigger brake, left stick to steer, A handbrake, X horn, Y to get out
+- **Phone**: arrows and pedals on the screen
+
+A controller works on foot as well. Cars go back to their spaces when you press T, or by themselves after you have been indoors for a bit over a minute.
+
+## First start
+The office asks four things: its name, sweatshop or nice, your employee of the month, and who does the work. Skip any of it. Change it later from Menu, Your office.
+The photo you pick is saved in `office-data` on this PC.
+
+## What it does
+- Finds Codex and Claude Code chats from the last 90 days on this PC and gives each a desk. It never changes those chats. Carrying one on works on a copy.
+- Up to 8 found chats per room and 40 in total, newest first.
+- Hired staff remember their last job. Several can work on one project if it uses git: the second gets a separate copy, and you press "Bring the changes in". Without git they take turns.
+- "They can change files" off means look only. On, Codex stays inside the project folder. Claude can edit files, and runs programs only if you tick that box.
+- Meetings and jobs use your own Codex or Claude allowance.
+
+## Changing your mind, and safety copies
+- **Put it back**: open a worker, and under "Change your mind?" press the job. Its changes come out and anything done since stays. Press again to bring it back.
+- **Safety copy**: Menu, Safety copy. It puts the whole office on a USB stick or another drive, in one file, and checks it reads back.
+
+## What it cannot see
+Chats on the ChatGPT or Claude websites, and cloud jobs. Only chats saved on this PC.
+
+## Your data
+Everything is kept in `office-data`: staff, pictures and separate copies. Do not share that folder. Delete it to start again, but bring in any waiting changes first.
+
+## Changing it
+Edit `source/src`, then in `source` run `npm install` and `node build.mjs`. The helper is `office.py`.
+
+The coffee machine really is plugged in. Pull it away and the plug comes out, and a new one drops in a few seconds later.
+
+The outside uses free models by other people. Credits are in LICENCES.txt, and seven models must stay credited if you share the office.
+
+## What is plainer here
+A few things in the original office could not be shared, so this copy has plain stand-ins for the bat, the mallet, the ramen, the football and the coffee machine. The punches and the car alarms are made in code.
+
+Not made by or connected to xQc.

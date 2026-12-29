@@ -1,0 +1,1 @@
+{"name":"office-mouse","private":true,"type":"module","description":"The hidden test browser the staff use. It has its own mouse, so the boss keeps his.","dependencies":{"@playwright/mcp":"0.0.88"}}

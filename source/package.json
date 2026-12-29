@@ -1,0 +1,1 @@
+{"name":"obskyra-studio","private":true,"type":"module","dependencies":{"three":"0.184.0","esbuild":"0.28.2","@fontsource/barlow":"5","@fontsource/barlow-condensed":"5","@dimforge/rapier3d-compat":"0.21.0"}}

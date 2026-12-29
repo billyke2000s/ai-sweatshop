@@ -1,0 +1,6 @@
+# Private to this PC, or easy to put back. None of it belongs in the history.
+/office-data/
+/voice/
+node_modules
+__pycache__/
+*.pyc
