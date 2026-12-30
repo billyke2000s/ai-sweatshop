@@ -397,3 +397,32 @@ Job instructions (jobs.json): written for this office. The ideas came from readi
 The brass bell over the desks (assets/bell.js)
 "High-poly church bell" by Lamoot, CC0, no credit needed: https://opengameart.org/content/high-poly-church-bell
 Changed: made smaller, smoothed once and packed. The rod it hangs on is drawn here.
+
+Kenney - Impact Sounds (CC0 1.0), https://kenney.nl/assets/impact-sounds
+https://creativecommons.org/publicdomain/zero/1.0/
+22 original Ogg effects embedded in source/src/foley.js, filenames retained.
+Mirror https://github.com/Boyquotes/kenney-impact-sounds-for-godot/tree/999dd1684873f8b020a3aa5b26e713da21688924
+
+Office effects in source/src/recordings.js
+"Oculus Audio Pack 01" by Oculus VR, LLC (https://developers.meta.com/vr/downloads/package/oculus-audio-pack-1/), licensed under CC BY 4.0. Files renamed to the UCS naming convention; OGG previews transcoded from the original WAVs.
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/facebookincubator/Meta-open-sound/tree/main/corpora/oculus-audio-pack
+All named clips except the following CC0 effects. Source names appear above each clip.
+Kenney Impact Sounds (impactBell) https://kenney.nl/assets/impact-sounds
+40 CC0 Water Splash Slime SFX (splash_01, splash_02) https://github.com/lavenderdotpet/CC0-Public-Domain-Sounds
+Both from https://github.com/Robj1925/free-sfx-library
+Freesound CC0 https://creativecommons.org/publicdomain/zero/1.0/
+https://freesound.org/people/FunWithSound/sounds/608092/
+https://freesound.org/people/SamsterBirdies/sounds/587443/
+https://freesound.org/people/aunrea/sounds/495666/
+https://freesound.org/people/deleted_user_2104797/sounds/166320/
+https://freesound.org/people/el_boss/sounds/740198/
+https://freesound.org/people/ideaph/sounds/738610/
+https://freesound.org/people/kermite607/sounds/362624/
+https://freesound.org/people/loganzsound/sounds/774264/
+https://freesound.org/people/tonmayster/sounds/685111/
+https://freesound.org/people/zerolagtime/sounds/66586/
+Clips trimmed, levelled, faded, some joined for looping, converted to mono 22050 Hz PCM.
+
+Small Dog Snoring by Filmscore (CC0) https://freesound.org/people/Filmscore/sounds/436940/
+Two excerpts trimmed, faded and levelled for sleeping staff in recordings.js.

@@ -70,6 +70,47 @@ export function aimHand(hand,first,middle,last,fingers,across,weight=1){
  f1.copy(across).addScaledVector(fingers,-across.dot(fingers)).normalize();worldTurn(hand,dq.setFromAxisAngle(fingers,Math.atan2(f2.crossVectors(f0,f1).dot(fingers),f0.dot(f1))*weight))
 }
 const TOUCHED=['Spine','Spine1','Spine2','Neck','Head','L UpperArm','L Forearm','L Hand','R UpperArm','R Forearm','R Hand','L Finger1','L Finger2','L Finger3','L Finger4','R Finger1','R Finger2','R Finger3','R Finger4','L Thigh','L Calf','R Thigh','R Calf']
+// Cache surface points for each bone so the floor follows shoes and clothing too.
+const floorSamples=new WeakMap
+function samples(o){
+ const g=o.geometry
+ if(floorSamples.has(g))return floorSamples.get(g)
+ const {position,skinIndex,skinWeight}=g.attributes,groups=new Map
+ for(let i=0;i<position.count;i++){
+  let j=0
+  for(let k=1;k<4;k++)if(skinWeight.getComponent(i,k)>skinWeight.getComponent(i,j))j=k
+  const id=skinIndex.getComponent(i,j)
+  if(!groups.has(id))groups.set(id,Array(6).fill(i))
+  const ends=groups.get(id)
+  for(let k=0;k<6;k++){
+   const axis=k>>1,d=position.getComponent(i,axis)-position.getComponent(ends[k],axis)
+   if(k%2?d>0:d<0)ends[k]=i
+  }
+ }
+ const all=[],feet=[]
+ for(const [id,ends] of groups)for(const i of new Set(ends)){
+  all.push(i)
+  if(/foot|toe|calf/i.test(o.skeleton.bones[id].name))feet.push(i)
+ }
+ const result={all,feet};floorSamples.set(g,result);return result
+}
+function clearFloor(P,floor,whole){
+ if(!P.floorMeshes){
+  P.floorMeshes=[]
+  P.rig.traverse(o=>{if(o.isSkinnedMesh)P.floorMeshes.push({o,...samples(o)})})
+ }
+ P.root.updateWorldMatrix(true,false)
+ P.root.updateMatrixWorld(true) // refresh the skin's inverse matrix before sampling
+ const v=new T.Vector3()
+ let low=floor
+ for(const {o,all,feet} of P.floorMeshes)for(const i of whole?all:feet)
+  low=Math.min(low,o.getVertexPosition(i,v).applyMatrix4(o.matrixWorld).y)
+ if(low>=floor)return
+ const node=P.rag?P.base:P.rig
+ node.getWorldPosition(v);v.y+=floor-low+.004
+ node.position.copy(node.parent.worldToLocal(v))
+ node.updateMatrixWorld(true)
+}
 const RAG=['Pelvis','Spine2','Head','L UpperArm','L Forearm','L Hand','R UpperArm','R Forearm','R Hand','L Thigh','L Calf','L Foot','R Thigh','R Calf','R Foot']
 const LINKS=[[0,1],[1,2],[1,3],[1,6],[3,6],[0,9],[0,12],[9,12],[3,9],[6,12],[3,12],[6,9],[3,4],[4,5],[6,7],[7,8],[9,10],[10,11],[12,13],[13,14],[2,3],[2,6]]
 const LIMITS=[[2,0,.52],[5,3,.2],[8,6,.2],[11,9,.38],[14,12,.38],[10,13,.12],[11,14,.12],[4,0,.2],[7,0,.2]] // minimum distances
@@ -157,6 +198,7 @@ export class Person{
   turn(this.bone('Head'),q2.setFromUnitVectors(a.subVectors(R.p0[2],R.p0[1]).normalize(),b.subVectors(P[2],P[1]).normalize()).clone().multiply(R.q0.Head))
   for(const [n,i,j] of [['L UpperArm',3,4],['L Forearm',4,5],['R UpperArm',6,7],['R Forearm',7,8],['L Thigh',9,10],['L Calf',10,11],['R Thigh',12,13],['R Calf',13,14]])
    turn(this.bone(n),q2.setFromUnitVectors(a.subVectors(R.p0[j],R.p0[i]).normalize(),b.subVectors(P[j],P[i]).normalize()).clone().multiply(R.q0[n]))
+  clearFloor(this,floor,true)
  }
  relocate(fn){ // move the body to a new place without the pose jumping
   const p=this.base.getWorldPosition(new V),w=this.base.getWorldQuaternion(new Qn);fn();this.root.updateMatrixWorld(true)
@@ -224,16 +266,18 @@ export class Person{
    const fwd=new V(0,0,1).applyQuaternion(head.getWorldQuaternion(q).multiply(this.headRest)),pitch0=Math.asin(T.MathUtils.clamp(fwd.y,-1,1));let yaw=Math.atan2(b.x,b.z)-Math.atan2(fwd.x,fwd.z)
    yaw=Math.atan2(Math.sin(yaw),Math.cos(yaw));const back=Math.abs(yaw)>2.5;yaw=T.MathUtils.clamp(yaw,-1.45,1.45)*(back?.6:1);const pitch=T.MathUtils.clamp(Math.atan2(b.y,Math.hypot(b.x,b.z))-pitch0,-.6,.6)
    worldTurn(this.bone('Spine2'),q.setFromAxisAngle(UP,yaw*.3*this.lookWeight));worldTurn(this.bone('Neck'),q.setFromAxisAngle(UP,yaw*.25*this.lookWeight))
-   worldTurn(head,q.setFromAxisAngle(UP,yaw*.45*this.lookWeight))
-   worldTurn(head,q.setFromAxisAngle(ax.set(-Math.cos(Math.atan2(fwd.x,fwd.z)+yaw),0,Math.sin(Math.atan2(fwd.x,fwd.z)+yaw)),pitch*.85*this.lookWeight))
+   // A short head shake, then a chin-down stare.
+   worldTurn(head,q.setFromAxisAngle(UP,(yaw*.45+(this.glare?this.shake*this.glare:0))*this.lookWeight))
+   worldTurn(head,q.setFromAxisAngle(ax.set(-Math.cos(Math.atan2(fwd.x,fwd.z)+yaw),0,Math.sin(Math.atan2(fwd.x,fwd.z)+yaw)),(pitch*.85-.15*(this.glare||0))*this.lookWeight))
   }
-  const typing=this.type*(this.gestureEnd?0:1)*(1-arms)
+  const typing=this.throwWeight||this.type*(this.gestureEnd?0:1)*(1-arms)
   if(typing>.02&&this.keyboard){
    this.keyboard.updateWorldMatrix(true,false)
    for(const [i,s] of [['L',1],['R',-1]]){
     // The left hand sits on the keys. The right hand wanders to the mouse.
     const live=this.tap*(1-this.sleep),mouse=s<0&&this.mouseOK?T.MathUtils.smoothstep(Math.sin(this.tt*.37+this.seed),.55,.8)*live:0
     const zz=this.sleep;e.set(-s*(.085+(1-live)*.035-zz*.01+.012*Math.sin(this.tt*2.1+s)*live+mouse*.215),.062-(1-live)*.012+(s>0?.022*zz:0)+.004*Math.sin(this.tt*13+s*2)*live,.085+(1-live)*.075-zz*.03+mouse*.02)
+    if(this.throwWeight)e.set(-s*.16,.04+Math.max(0,this.throwTime-.29)*1.3,.02-Math.max(0,this.throwTime-.29)*1.1)
     const goal=this.keyboard.localToWorld(e.clone()),pole=this.keyboard.localToWorld(new V(-s*2.2,-1.6,2)).sub(this.keyboard.getWorldPosition(new V)).normalize()
     const hand=this.bone(i+' Hand');reach(this.bone(i+' UpperArm'),this.bone(i+' Forearm'),hand,goal,pole,typing)
     // point the fingers at the monitor, palm down
@@ -259,6 +303,7 @@ export class Person{
   if(this.time>this.blinkAt){this.blinkAt=this.time+2+((this.time*7.7+this.seed)%4);this.blinkT=this.time}
   const bl=this.sleep>.5?1:this.blinkT?Math.max(0,1-Math.abs(this.time-this.blinkT-.07)/.07):0
   this.lids.forEach((o,i)=>{o.position.copy(this.lidRest[i]);if(this.wide>.1)o.position.addScaledVector(LID,-.32*this.wide);else if(bl)o.position.addScaledVector(LID,bl)})
+  clearFloor(this,this.root.getWorldPosition(a).y,!!this.blend||!!this.act)
  }
 }
 export let JAW=.13;export const LID=new V(-.9,0,0)

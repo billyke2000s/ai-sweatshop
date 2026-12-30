@@ -16,6 +16,7 @@ const enc=encodeURIComponent
 // Every real picture a room has, newest first, and no more than a few from any one person.
 export function picturesOf(p,each=3,all=6){
  const L=p.workers.flatMap(w=>{
+  if(w.state==='working'&&w.live>(w.roll?.at(-1)?.n||0))return [{src:'live/'+enc(w.id)+'?v='+w.live,who:w.name,id:w.id,text:w.title,at:w.live/1000,live:true},...(w.roll||[]).slice(-each).map(q=>({src:'roll/'+enc(w.id)+'/'+q.n,who:w.name,id:w.id,text:q.text,at:q.n/1000,live:false}))].slice(0,each)
   if(w.roll?.length)return w.roll.slice(-each).map(q=>({src:`roll/${enc(w.id)}/${q.n}`,who:w.name,id:w.id,text:q.text,at:q.n/1000,live:w.state==='working'&&q.n/1000>=(w.began||0)}))
   if(w.state==='working'&&w.live)return [{src:'live/'+enc(w.id)+'?v='+w.live,who:w.name,id:w.id,text:w.title,at:w.live/1000,live:true}]
   return w.shot?[{src:'shot/'+enc(w.id)+'?v='+enc(w.shot),who:w.name,id:w.id,text:w.title,at:w.stamp}]:[]})

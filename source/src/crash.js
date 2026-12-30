@@ -66,16 +66,36 @@ export class Wreck{
  // d: which way the car was going, in its own space. boxes: what is there, as {half, m} with m taking the car's space to the box's
  hit(d,k,depth,boxes){
   this.wear();this.t=0;this.k=k;this.depth=depth;this.d=d.clone();this.boxes=boxes.map(b=>({A:b.m.elements.slice(),h:b.half,e:d.clone().transformDirection(b.m)}));this.fresh=true
-  let touched=0;for(let a=0;a<N;a++){const i=a*3,front=(this.R[i]*d.x/this.hx+this.R[i+2]*d.z/this.hz);if(front>.55&&this.R[i+1]>this.y0+(this.y1-this.y0)*.3){this.U[i+1]+=k*.05*(.6+.4*Math.sin(a*7.3+this.seed));this.U[i]+=k*.02*Math.sin(a*3.1+this.seed)}}return touched
+  // Sample the existing dent against the obstacle. Only loaded corners buckle.
+  let moment=0,load=0
+  const reach=Math.min(.36,depth+.12),point=new V
+  for(let i=0;i<N*3;i+=3){
+   if(this.fix[i/3])continue
+   let pressure=0
+   for(const box of boxes){
+    point.fromArray(this.X,i).addScaledVector(d,reach).applyMatrix4(box.m)
+    const h=box.half
+    if(Math.abs(point.y)>h.y+.08)continue
+    const gap=Math.max(Math.abs(point.x)-h.x,Math.abs(point.z)-h.z)
+    pressure=Math.max(pressure,clamp((.22-gap)/.32,0,1))
+   }
+   load+=pressure
+   moment+=pressure*(this.X[i]*d.z-this.X[i+2]*d.x)
+   // Compressed upper panels lift while the lower rails stay planted.
+   if(this.R[i+1]>this.y0+.25*(this.y1-this.y0))
+    this.U[i+1]+=Math.min(4,k*.3)*pressure
+  }
+  this.arm=load?moment/load:0
  }
  step(dt){ // true while it is still moving
-  if(this.t>.55)return false;const h=dt/STEPS,{X,O,U,B,E,R,fix}=this,nb=B.length/2
-  for(let n=0;n<STEPS;n++){this.t+=h;const u=clamp(this.t/CRUSH,0,1),adv=this.depth*(1-(1-u)*(1-u)),d=this.d
+  if(this.t>.55)return false;if(dt<=0)return true;const steps=Math.max(1,Math.round(dt*60*STEPS)),h=dt/steps,{X,O,U,B,E,R,fix}=this,nb=B.length/2
+  for(let n=0;n<steps;n++){this.t+=h;const u=clamp(this.t/CRUSH,0,1),adv=this.depth*(1-(1-u)*(1-u)),d=this.d
    for(let i=0;i<N*3;i++){O[i]=X[i];X[i]+=U[i]*h}
    if(this.t<CRUSH*1.6)for(const {A,h:H,e} of this.boxes){const lx=H.x+(Math.abs(e.x)<.5?.16:0),lz=H.z+(Math.abs(e.z)<.5?.16:0),ly=H.y;for(let a=0;a<N;a++){if(fix[a])continue;const i=a*3,px=X[i]+d.x*adv,py=X[i+1],pz=X[i+2]+d.z*adv,x=A[0]*px+A[4]*py+A[8]*pz+A[12];if(x>lx||x<-lx)continue;const z=A[2]*px+A[6]*py+A[10]*pz+A[14];if(z>lz||z<-lz)continue;const y=A[1]*px+A[5]*py+A[9]*pz+A[13];if(y>ly||y<-ly)continue
      const s=Math.min(Math.abs(e.x)>.01?(e.x>0?x+lx:x-lx)/e.x:9,Math.abs(e.z)>.01?(e.z>0?z+lz:z-lz)/e.z:9);if(s<adv+.12){X[i]-=d.x*s;X[i+2]-=d.z*s}}}
-   for(let b=0;b<nb;b++){const p=B[b*2],q=B[b*2+1],i=p*3,j=q*3,o=b*4,x=X[j]-X[i],y=X[j+1]-X[i+1],z=X[j+2]-X[i+2],l=Math.sqrt(x*x+y*y+z*z)||1e-6;let r=E[o+1];const st=(l-r)/r,lim=E[o+3];if(st>lim||st<-lim){r+=(l-r*(1+(st>0?lim:-lim)))*.4;E[o+1]=r=clamp(r,E[o]*.3,E[o]*1.35)}
-    const wp=fix[p]?0:1,wq=fix[q]?0:1,w=wp+wq;if(!w)continue;const c=(l-r)/l*E[o+2]*.8/w;if(wp){X[i]+=x*c;X[i+1]+=y*c;X[i+2]+=z*c}if(wq){X[j]-=x*c;X[j+1]-=y*c;X[j+2]-=z*c}}
+   for(let b=0;b<nb;b++){const p=B[b*2],q=B[b*2+1],i=p*3,j=q*3,o=b*4,x=X[j]-X[i],y=X[j+1]-X[i+1],z=X[j+2]-X[i+2],l=Math.sqrt(x*x+y*y+z*z)||1e-6;let r=E[o+1];const st=(l-r)/r,lim=E[o+3];if(st>lim||st<-lim){// Crushed braces lose stiffness and retain more of the fold on later hits.
+     const buckle=clamp(1-r/E[o],0,.65);r+=(l-r*(1+(st>0?lim:-lim)))*(.4+buckle*.6);E[o+1]=r=clamp(r,E[o]*.3,E[o]*1.35)}
+    const wp=fix[p]?0:1,wq=fix[q]?0:1,w=wp+wq;if(!w)continue;const c=(l-r)/l*E[o+2]*.8*Math.min(1,r/E[o]+.18)/w;if(wp){X[i]+=x*c;X[i+1]+=y*c;X[i+2]+=z*c}if(wq){X[j]-=x*c;X[j+1]-=y*c;X[j+2]-=z*c}}
    const f=this.t<CRUSH?.97:.86;for(let i=0;i<N*3;i++)U[i]=fix[i/3|0]?0:clamp((X[i]-O[i])/h*f,-16,16)}
   if(this.t>.55)U.fill(0);this.show();return true
  }
@@ -111,5 +131,5 @@ export class Bits{
   if(this.parts.some(b=>b.end))this.parts=this.parts.filter(b=>{if(b.end){this.scene.remove(b.o);b.o.geometry.dispose()}return !b.end})
  }
  warm(p){this.throw(p,new V,.001,new T.Color(1,1,1));this.list[(this.i-1)%this.n].t=27.5;this.mesh.visible=true} // drawn once while the screen is dark, or the first crash freezes the picture
- clear(){for(const b of this.list)if(b&&!b.done)b.t=Math.max(b.t,28),b.rest=true;for(const b of this.parts)b.end=true}
+ clear(){for(const b of this.list)if(b&&!b.done)b.t=29,b.rest=true;for(const b of this.parts)b.end=true;this.step(0);this.mesh.visible=false}
 }

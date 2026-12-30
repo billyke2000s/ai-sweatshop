@@ -25,5 +25,5 @@ export class Smoke{
   for(const s of L){s.t+=dt;const f=Math.exp(-1.5*dt),t=this.t*.9+s.q;s.v.x=s.v.x*f+(this.wind.x+Math.sin(t*1.7+s.p.y*2.1)*.24)*(1-f);s.v.z=s.v.z*f+(this.wind.z+Math.cos(t*1.3+s.p.y*1.7)*.24)*(1-f);s.v.y=s.v.y*Math.exp(-.45*dt)+.12*dt;s.p.addScaledVector(s.v,dt);s.r+=s.w*dt*Math.exp(-s.t*.5);s.d=s.p.distanceToSquared(cam)}
   this.list=L.filter(s=>s.t<s.life).sort((a,b)=>b.d-a.d);let i=0;for(const s of this.list){const u=s.t/s.life;this.a.setXYZW(i,s.p.x,s.p.y,s.p.z,s.s*(.5+3.4*Math.pow(u,.7)));this.b.setXYZW(i,s.r,s.n,u*.85,0);this.c.setXYZW(i,...s.c,s.k*Math.min(1,s.t*5)*Math.pow(1-u,.9));i++}
   this.g.instanceCount=i;this.a.needsUpdate=this.b.needsUpdate=this.c.needsUpdate=true;this.mesh.visible=i>0}
- clear(){for(const s of this.list)s.life=Math.min(s.life,s.t+.6)}
+ clear(){this.list.length=0;this.mesh.visible=false}
 }

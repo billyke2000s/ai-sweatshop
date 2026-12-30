@@ -15,8 +15,25 @@ const any=(a,k)=>a[((k%a.length)+a.length)%a.length],fuzz=k=>{const x=Math.sin(k
 export const ACCENTS=[0xf0a04b,0x4fb3a5,0x8d86e0,0xe0708a,0x5a9be0,0xa9bf5a]
 const CARPETS=['carpetA','carpetC','carpetB','carpetD']
 
-// Desks stand in pairs and at least one is always free, so there is somewhere to hire the next person. The room gets longer to fit them
-export const seatsFor=p=>Math.max(4,2*Math.ceil((p.workers.length+1)/2))
+// Try every split of the facilities. Project fronts are equally wide (more
+// desks add depth), so filling the shorter row first is optimal for each split.
+// Measure in centimetres to keep ties stable when the office is rebuilt.
+export function packRooms(core,projects){
+ let best,length=Infinity
+ for(let mask=0;mask<2**core.length;mask++){
+  const rows=[[],[]],used=[0,0]
+  function put(r,side){rows[side].push(r);used[side]+=Math.round(r.w*100)}
+  core.forEach((r,i)=>put(r,(mask>>i)&1))
+  for(const r of projects)put(r,used[1]<=used[0]?1:0)
+  const end=Math.max(...used)
+  if(end<length){length=end;best={north:rows[1],south:rows[0]}}
+ }
+ return best
+}
+
+// One hiring desk at the end. Reserve room beyond the last row for seating.
+export const seatsFor=p=>p.workers.length+1
+const teamDepth=p=>Math.max(GRIM?7.4:8.2,2.55+GAP*Math.floor(p.workers.length/2)+4.65)
 
 export class Building{
  constructor(scene,outside){this.outside=outside;this.group=new T.Group;scene.add(this.group);this.rooms=[];this.solid=[];this.doors=[];this.hot=[];this.signs=[];this.desks=[];this.vacant=[];this.chairs=[];this.disposables=[];this.bulbs=[];this.cctv=[];this.drips=[];this.loose=[];this.extra=[]}
@@ -28,10 +45,9 @@ export class Building{
  touch(r,x,y,z,w,h,d,data){const m=new T.Mesh(new T.BoxGeometry(w,h,d));m.visible=false;m.position.set(x,y,z);r.g.add(m);m.userData=data;this.hot.push(m);return m}
  sign(r,...a){const s=new Sign(r.g||r,...a);this.signs.push(s);return s}
  build(projects){startPosters();this.spare=GRIM?0:Math.max(0,OFFICE.length-3*projects.length)
-  const list=projects.map(p=>({kind:'team',project:p,seats:seatsFor(p),w:WIDE,d:Math.max(GRIM?8.6:11.4,3.7+GAP*Math.ceil(seatsFor(p)/2)+1.2)}))
+  const list=projects.map(p=>({kind:'team',project:p,seats:seatsFor(p),w:WIDE,d:teamDepth(p)}))
   const core=[{kind:'hr',name:'Human Resources',w:6,d:6},{kind:'meeting',name:'Meeting Room',w:9.4,d:7},{kind:'kit',name:'Equipment',w:6,d:6},{kind:'lounge',name:GRIM?'Break Room':'Lounge',w:10,d:7.6}]
-  const north=[],south=[...core];let nx=0,sx=core.reduce((a,r)=>a+r.w,0)
-  for(const r of list){if(nx<=sx){north.push(r);nx+=r.w}else{south.push(r);sx+=r.w}}
+  const {north,south}=packRooms(core,list)
   const X0=-9;let x=X0;for(const r of north){r.x=x+r.w/2;r.z=-HALF;x+=r.w}const nEnd=x
   x=X0;for(const r of south){r.x=x+r.w/2;r.z=HALF;r.flip=true;x+=r.w}const sEnd=x
   this.end=Math.max(nEnd,sEnd);this.start=X0
@@ -149,9 +165,15 @@ export class Building{
   if(!GRIM)for(let i=0;i<3;i++)this.poster(r,(i%2?1:-1)*(r.w/2-.075),2.44,-1.05-(i>1?GAP*2.02:0),i%2?-PI/2:PI/2)
   if(!GRIM)for(const s of [-1,1])for(let i=0;i<9;i++)b.box(s*(2.55+i*.1),1.4,-d+.09,.05,2.75,.05,i%2?COL.oak:COL.walnut,'satin')
   for(let i=0;i<r.seats;i++){const w=(p.seating||p.workers)[i]||null,s=i%2?1:-1,z=-2.55-GAP*Math.floor(i/2);this.desk(r,s*(r.w/2-.62),z,s<0?PI/2:-PI/2,w,i)}
+  // Keep the path to the board clear, with the sofa facing into the room.
+  for(const side of GRIM?[-1]:[-1,1]){
+   const x=side*(r.w/2-.62)
+   sofa(b,x,-d+2,-side*PI/2,1.9,GRIM?0x4c4436:0x55657f)
+   this.soft(r,x,-d+2,.95,1.9,.8)
+  }
   if(GRIM)return this.teamGrim(r)
   b.at(0,0,-Math.min(4.3,d/2),0,()=>{b.shade(0,0,3.4,1.6);b.loose({n:'Planter box',kg:28,snd:'wood',price:140,box:[0,.25,0,2.4,.5,.5]},()=>{b.soft(0,.24,0,2.4,.48,.5,COL.oak,'satin',.02);b.box(0,.485,0,2.3,.02,.4,0x2f241d,'matte')});for(let i=0;i<7;i++)plantlet(b,-.99+i*.33,.497,.05*(i%2),1.05+.2*(i%2),i)});this.soft(r,0,-Math.min(4.3,d/2),2.4,.5,.5)
-  if(r.seats<=4){sofa(b,-r.w/2+.62,-d+2,PI/2,1.9,0x55657f);this.soft(r,-r.w/2+.62,-d+2,.95,1.9,.8);planter(b,-r.w/2+.5,-d+.55,1.35);sofa(b,r.w/2-.62,-d+2,-PI/2,1.9,0x55657f);this.soft(r,r.w/2-.62,-d+2,.95,1.9,.8);planter(b,r.w/2-.5,-d+.55,1.35)}
+  for(const side of [-1,1])planter(b,side*(r.w/2-.5),-d+.55,1.35)
   planter(b,-r.w/2+.45,-.5,1.35);this.soft(r,-r.w/2+.45,-.5,.4,.4,1);
   // notice board by the door
   b.box(r.w/2-.08,1.55,-.95,.03,.9,1.2,COL.oak,'satin');for(let i=0;i<7;i++)b.box(r.w/2-.1,1.32+.2*(i%3)+(i%2)*.05,-.55-.13*i,.006,.17,.13,[0xf5f6f8,0xffd98a,0xa9d8cf,0xf0b3a0][i%4],'matte',0,0,0)
@@ -253,7 +275,7 @@ export class Building{
  teamGrim(r){
   const b=r.b,w=r.w,d=r.d,k=Math.round(r.x*3+7)
   for(let z=-2.5;z>-d+1.4;z-=GAP)for(const s of [-1,1])this.bulb(r,s*1.75,z)
-  for(const s of [-1,1]){let n=0;for(const [x,y,z,q] of [[3.6,.25,.55,.5],[3.62,.72,.6,.42],[3.05,.22,.5,.44],[3.65,.22,1.15,.44]])crate(b,s*(x-4.2+w/2),y-.0,-d+z,q,n++,true);this.soft(r,s*(w/2-.85),-d+.75,1.5,1.2,.9)}
+  {const s=1;let n=0;for(const [x,y,z,q] of [[3.6,.25,.55,.5],[3.62,.72,.6,.42],[3.05,.22,.5,.44],[3.65,.22,1.15,.44]])crate(b,s*(x-4.2+w/2),y-.0,-d+z,q,n++,true);this.soft(r,s*(w/2-.85),-d+.75,1.5,1.2,.9)}
   this.leak(r,.35,-Math.min(5.2,d-3));this.camera(r,-w/2+.3,-d+.35);this.camera(r,w/2-.3,-.4)
   b.loose({n:'Mattress',kg:7,snd:'soft',price:6},()=>b.soft(-w/2+.55,.075,-.62,.75,.14,.9,0x6d6a58,'cloth',.05));b.loose({n:'Pillow',kg:.6,snd:'soft',price:1},()=>b.soft(-w/2+.55,.19,-.3,.4,.08,.24,0x8b8570,'cloth',.04)) // somebody lives here
   r.days=this.sign(r,-2.35-(w-8.4)/2,2.02,-.09,2.1,.62,PI,{px:260});r.days.set(String(212+Math.abs(k*37)%700),'days since the last break','#e2483a','#17140f');b.loose({n:'Break counter',kg:2,stuck:1.4,snd:'plastic',price:20,wires:true,attach:[r.days.mesh]},()=>b.box(-2.35-(w-8.4)/2,2.02,-.07,2.14,.66,.03,0x17140f,'satin'))

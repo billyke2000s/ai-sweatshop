@@ -22,7 +22,7 @@ import {RenderPass} from 'three/addons/postprocessing/RenderPass.js'
 import {Shade} from './shade.js'
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js'
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js'
-import {Building,seatsFor} from './building.js'
+import {Building} from './building.js'
 import {makeMaterials,setAniso,fit,HEAD,BODY,GRIM,M as MATS} from './kit.js'
 import {CAST,HR,NAMES,Person,loadPeople,loadModel} from './people.js'
 import {Arms,WEAPONS} from './player.js'
@@ -30,7 +30,7 @@ import {TOUR,api,LABEL,TINT,ago} from './data.js'
 import {wake,sfx,speak,sound,setVolume,loadClips,loadVoices,liveVoice,warm,ready4,voiceOf,heard,hush} from './audio.js'
 import {easy} from './easy.js'
 import {makeUI} from './ui.js'
-import {paintWall,turnPages,jobName,covering,TEAL} from './wall.js'
+import {paintWall,nowOf,turnPages,jobName,covering,TEAL} from './wall.js'
 import {Physics,loadPhysics} from './physics.js'
 
 const V=T.Vector3,PI=Math.PI,$=id=>document.getElementById(id),touch=matchMedia('(pointer:coarse)').matches
@@ -127,35 +127,66 @@ const usedNames=new Map
 function dress(p){ // give every worker a stable face and name, without repeats inside a room
  const taken=new Set
  for(const w of p.workers){let k=w.sex?CAST.findIndex((c,i)=>c[1]===w.sex&&!taken.has(i)&&(i+hash(w.id))%3>-1):hash(w.id)%CAST.length;for(let n=0;n<CAST.length&&(taken.has(k)||(w.sex&&CAST[k][1]!==w.sex));n++)k=(k+1)%CAST.length;taken.add(k);w.model=CAST[k][0];w.sex=CAST[k][1];w.seed=hash(w.id)%97
-  if(!w.name){let nm=usedNames.get(w.id);if(!nm){const all=NAMES[w.sex],busy=new Set(usedNames.values());for(let i=0;i<all.length&&!nm;i++){const t=all[(w.seed+i)%all.length];if(!busy.has(t))nm=t}nm??=all[w.seed%all.length];usedNames.set(w.id,nm)}w.name=nm}}
+  w.projectName=p.name
+ }
+}
+function nameStaff(projects){
+ const key=n=>n.trim().replace(/\s+/g,' ').toLowerCase(),busy=new Set
+ const staff=projects.flatMap(p=>p.workers)
+ // Reserve hired names before chat nicknames and automatically assigned names.
+ const priority=w=>!w.name?.trim()?2:w.kind==='seen'?1:0
+ staff.sort((a,b)=>priority(a)-priority(b))
+ for(const w of staff){
+  const pool=NAMES[w.sex],prior=usedNames.get(w.id)
+  let name=w.name?.trim()||(prior&&!busy.has(key(prior))?prior:null)
+  for(let i=0;!name&&i<pool.length;i++){
+   const n=pool[(w.seed+i)%pool.length]
+   if(!busy.has(key(n)))name=n
+  }
+  const base=name||pool[w.seed%pool.length]
+  name=base
+  for(let i=2;busy.has(key(name));i++)name=base+' '+i
+  busy.add(key(name));usedNames.set(w.id,name);w.name=name
+ }
 }
 const signature=ps=>JSON.stringify(ps.map(p=>[p.id,p.name,p.workers.map(w=>w.id)]))
 let sig=''
-// Who sits where. Everybody keeps their desk when somebody joins or leaves. Somebody new gets the free desk you pressed, or else the first free one
+// Close gaps in the previous seating order. New hires fill the single spare.
 function seat(p){
- const all=store.get('desks',{}),key=G.mode+' '+p.name.toLowerCase(),was=all[key]||{},n=seatsFor(p),S=p.seating=Array(n).fill(null),rest=[]
- for(const w of p.workers){const i=was[w.id];if(i<n&&!S[i])S[i]=w;else rest.push(w)}
- const D=G.freeDesk;if(D?.key===key){const k=rest.findIndex(w=>w.kind!=='seen'&&!(w.id in was));if(k>=0){if(D.i<n&&!S[D.i])S[D.i]=rest.splice(k,1)[0];G.freeDesk=null}}
- for(const w of rest)S[S.indexOf(null)]=w
+ const all=store.get('desks',{}),key=G.mode+' '+p.name.toLowerCase(),was=all[key]||{}
+ const S=p.seating=[...p.workers].sort((a,b)=>(was[a.id]??Infinity)-(was[b.id]??Infinity))
+ S.push(null)
  all[key]=Object.fromEntries(S.flatMap((w,i)=>w?[[w.id,i]]:[]));store.set('desks',all)
 }
 const plain=t=>String(t).replace(/\*\*([^*]+)\*\*/g,'$1').replace(/`([^`\n]+)`/g,'$1').replace(/^#{1,4} +/gm,'').replace(/\[([^\]]+)\]\((?:[^)]+)\)/g,'$1')
 let wakeVoice=0;export const wanted=()=>{if(sound.voice)loadVoices([...new Set([voiceOf('boss'),voiceOf('hr'),...G.projects.flatMap(p=>p.workers.map(w=>voiceOf(w.id,w.sex,w.seed||3)))])],asset).then(()=>{ // the voice on this PC takes a few seconds to wake and dozes off when nobody talks, so nudge it now and while anybody works
   if(performance.now()>wakeVoice&&(!wakeVoice||G.projects.some(p=>p.workers.some(w=>w.state==='working')))){wakeVoice=performance.now()+6e5;warm()}})}
+let updateNoticeAt=0
 export function setData(d){
+ const newBuild=d.build&&d.build!==BUILD
+ const updateKey=String(d.build||'')+String(d.restartRequired||false)
+ if((newBuild||d.restartRequired)&&(!updateNoticeAt||Date.now()-updateNoticeAt>30000||G.updateKey!==updateKey)){
+  G.updateKey=updateKey;updateNoticeAt=Date.now();note(d.restartRequired?'Studio server update ready. Restart when workers are idle.':'New Studio build ready. Press Ctrl+R to refresh.')
+ }
  for(const p of d.projects)for(const w of p.workers){w.notes=(w.notes||[]).map(plain);if(w.answer)w.answer.text=plain(w.answer.text)}
- G.tools=d.tools||{};G.found=d.found||{};G.link=d.link||{};G.out=d.out;G.kept=d.kept;G.home=d.home;G.mouse=d.mouse;G.ears=!!d.ears;G.projects=d.projects;G.phone=d.phone;if(d.trouble&&d.trouble!==G.trouble)note(d.trouble);G.trouble=d.trouble;for(const p of G.projects)dress(p)
+ G.paused=!!d.paused;G.models=d.models;G.tools=d.tools||{};G.found=d.found||{};G.link=d.link||{};G.out=d.out;G.kept=d.kept;G.home=d.home;G.mouse=d.mouse;G.ears=!!d.ears;G.projects=d.projects;G.phone=d.phone;if(d.trouble&&d.trouble!==G.trouble)note(d.trouble);G.trouble=d.trouble;for(const p of G.projects)dress(p);nameStaff(G.projects)
  liveVoice(d.voice?async(text,voice)=>Uint8Array.from(atob((await api.act({op:'voice',text,voice})).sound),c=>c.charCodeAt(0)).buffer:null);if(G.calm)wanted()
  if(d.setup)G.setup=d.setup
- const next=signature(G.projects)+JSON.stringify(office)
+ const next=G.mode+signature(G.projects)+JSON.stringify(office)
  if(next!==sig){
   sig=next;const first=!G.building;for(const [id] of G.people)dismiss(id);if(hr.P)G.phys?.dropPerson(hr.P);G.phys?.dispose();G.phys=null;G.building?.dispose();G.meeting=null
-  for(const p of G.projects)seat(p);G.building=new Building(scene,outside);G.building.build(G.projects);if(G.canSmash)G.phys=new Physics(G.building,scene,hooks);bill();hrReset();loading3.clear();cam.updateMatrixWorld(true);G.allNow=true;cullRooms();G.allNow=false
+  for(const p of G.projects)seat(p);G.building=new Building(scene,outside);G.building.build(G.mode==='live'?[...G.projects,{id:'vacancy',name:'Open office',workers:[],vacancy:true}]:G.projects);if(G.canSmash)G.phys=new Physics(G.building,scene,hooks);bill();hrReset();loading3.clear();cam.updateMatrixWorld(true);G.allNow=true;cullRooms();G.allNow=false
   if(drive){if(G.phys){drive.phys=G.phys;drive.want=null;G.phys.take(drive.c)}else getOut(true)}
-  if(first)pose(-13.5,.6,-PI/2,0);else if(drive);else if(!free(cam.position.x,cam.position.z)||cam.position.x>G.building.end)pose(-10.5,0,-PI/2,0);else G.phys?.place(cam.position.x,cam.position.z) // stay where you were
+  // A shorter row or a shallower replacement room can leave the old spot beyond a wall.
+  const {x,z}=cam.position,B=G.building
+  const offFloor=x>=B.start&&Math.abs(z)>1.6&&!B.rooms.some(r=>Math.abs(x-r.x)<=r.w/2&&Math.sign(z)===Math.sign(r.z)&&Math.abs(z-r.z)<=r.d)
+  if(first)pose(-13.5,.6,-PI/2,0);else if(!drive){
+   if(offFloor||!free(x,z)||x>B.end)pose(-10.5,0,-PI/2,0)
+   else G.phys?.place(x,z)
+  }
   outside?.sign.set(officeName().toUpperCase(),'')
  }
- for(const D of G.building.desks){const w=findWorker(D.worker.id);if(w)D.worker=w}
+ for(const D of G.building.desks){const w=findWorker(D.worker.id);if(w)D.worker=w;deskColour(D)}
  for(const r of G.building.rooms)if(r.project)r.project=G.projects.find(p=>p.id===r.project.id)||r.project // the board must show today's news, not what was true when the room was built
  for(const [id,P] of G.people){const w=findWorker(id);if(w)P.worker=w}
  jobsStarted()
@@ -180,13 +211,14 @@ function bellsNow(now){
  for(const id of rung.keys())if(!now.has(id)||/working|queued/.test(now.get(id)))rung.delete(id)
  if(G.mode==='live')store.set('busy',[...now].filter(q=>/working|queued/.test(q[1])).map(q=>q[0]));bellPill()
 }
+const bellText=w=>w.name+' in '+w.projectName+(w.state==='stuck'?' needs you':' is done')
 function bellPill(){
  if(G.mode==='live')store.set('bells',[...rung.keys()]);const L=[...rung].filter(q=>!q[1]).map(q=>findWorker(q[0])).filter(Boolean),b=$('bell');b.hidden=!L.length;if(!L.length)return
- const w=L[0],t=w.name+(w.state==='stuck'?' needs you':' is done');b.querySelector('span').textContent=t;b.querySelector('em').textContent=L.length>1?'+'+(L.length-1):'';b.setAttribute('aria-label',t+(L.length>1?', and '+(L.length-1)+' more':'')+'. Go to them')
+ const w=L[0],t=bellText(w);b.title=t;b.querySelector('span').textContent=t;b.querySelector('em').textContent=L.length>1?'+'+(L.length-1):'';b.setAttribute('aria-label',t+(L.length>1?', and '+(L.length-1)+' more':'')+'. Go to them')
 }
 export function seenBell(id){if(rung.delete(id))bellPill()}
 export function answerBell(){const q=[...rung].find(q=>!q[1]);if(!q)return;if(ui.open()==='launch')ui.close();if(ui.open())ui.close();rung.set(q[0],clock+4);visitWorker(q[0]);bellPill()}
-const hasBell=D=>D.room.sees&&(rung.has(D.worker.id)||/working|queued/.test(D.worker.state))
+const hasBell=D=>D.room.sees&&rung.has(D.worker.id)&&!['working','queued'].includes(D.worker.state)
 function ringBells(dt){for(const [id,t] of rung)if(t&&clock>t)seenBell(id);(bells??=new Bells(scene)).step(dt,G.building.desks.filter(hasBell),id=>rung.has(id))}
 const starting=id=>{const A=acks.get(id);return !!A&&!(A.asked&&!A.until&&clock-A.asked>10)} // hands wait for "On it", but not for ever if others are talking
 function bubble(id,text,busy,secs){let b=bubbles.get(id);if(!b)bubbles.set(id,b=new Bubble(over));b.say(text,busy);b.until=clock+secs}
@@ -207,7 +239,7 @@ function answering(dt){
 }
 export const findWorker=id=>{for(const p of G.projects)for(const w of p.workers)if(w.id===id)return w}
 export const projectOf=id=>G.projects.find(p=>p.workers.some(w=>w.id===id))
-function announce(w){sfx.bell();const t=w.state==='stuck'?`${w.name} needs you`:`${w.name} has finished`;note(t+' · '+w.title);if(w.say)say(w.id,w.say,{own:true,wait:Infinity})}
+function announce(w){sfx.bell();const t=bellText(w);note(t+' · '+w.title);if(w.say)say(w.id,w.say,{own:true,wait:Infinity})}
 
 const images=new Map
 function shotOf(w){ // a real picture from the job, if there is one
@@ -225,7 +257,7 @@ function crack(s){ // a dead screen
 }
 function paintScreen(s,w,r){
  if(s.smashed)return
- const im=shotOf(w),note=w.say||w.notes?.at(-1)||'',key=[w.id,w.name,w.title,w.state,w.stamp,!!im,note.slice(0,200),r.css,covering(w),Math.floor(Date.now()/60000)].join('|');if(s.key===key)return;s.key=key
+ const im=shotOf(w),note=w.state==='working'?nowOf(w):w.say||w.notes?.at(-1)||'',key=[w.id,w.name,w.title,w.state,w.stamp,!!im,note.slice(0,200),r.css,covering(w),Math.floor(Date.now()/60000)].join('|');if(s.key===key)return;s.key=key
  const c=s.c,W=c.canvas.width,H=c.canvas.height,f=H/348;c.fillStyle='#0d1320';c.fillRect(0,0,W,H);c.textAlign='left';c.textBaseline='alphabetic'
  const bar=74*f
  if(im){const k=Math.min(W/im.width,(H-bar)/im.height),a=im.width*k,b=im.height*k;c.drawImage(im,(W-a)/2,(H-bar-b)/2,a,b)}
@@ -235,7 +267,7 @@ function paintScreen(s,w,r){
   c.fillStyle='#e8edf5';c.font=`400 ${25*f}px ${BODY}`;wrap(c,note||(w.state==='idle'?'Waiting for a job.':'No update yet.'),24*f,82*f,W-48*f,33*f,5)
  }
  if(covering(w)){const t=covering(w);c.font=`600 ${20*f}px ${BODY}`;const tw=c.measureText(t).width+28*f;c.fillStyle=TEAL;c.fillRect(W-tw,0,tw,38*f);c.fillStyle='#0d1320';c.fillText(t,W-tw+14*f,26*f)}
- c.fillStyle='#f4f1ea';c.fillRect(0,H-bar,W,bar);c.fillStyle=r.css;c.fillRect(0,H-bar,8*f,bar);c.fillStyle='#18202f';c.fillText(fit(c,w.title||'No job',W*.62,34*f,HEAD,20),24*f,H-bar+34*f);c.fillStyle='#5b6679';c.font=`400 ${18*f}px ${BODY}`;c.fillText(ago(w.stamp),24*f,H-13*f)
+ c.fillStyle='#f4f1ea';c.fillRect(0,H-bar,W,bar);c.fillStyle=r.css;c.fillRect(0,H-bar,8*f,bar);c.fillStyle='#18202f';c.fillText(fit(c,w.title||'No job',W*.62,34*f,HEAD,20),24*f,H-bar+34*f);c.fillStyle='#5b6679';c.font=`400 ${18*f}px ${BODY}`;c.fillText(w.state==='working'?fit(c,note,W*.62,20*f,BODY,16):ago(w.stamp),24*f,H-13*f)
  const lab=LABEL[w.state]||w.state;c.font=`600 ${19*f}px ${BODY}`;const tw=c.measureText(lab).width;c.fillStyle='#18202f';c.beginPath();c.roundRect(W-tw-52*f,H-bar+20*f,tw+38*f,35*f,17*f);c.fill();c.fillStyle=TINT[w.state];c.beginPath();c.arc(W-tw-37*f,H-bar+37.5*f,5*f,0,7);c.fill();c.fillStyle='#fff';c.fillText(lab,W-tw-26*f,H-bar+44*f);s.t.needsUpdate=true
 }
 // The same picture as on their monitor, for the window you get when you press them.
@@ -247,14 +279,14 @@ export function teamLine(t){
  return t.phase==='plan'?'Team: splitting up the job':t.phase==='build'?(t.round?'Team: fixing what the checkers found':'Team: '+n(t.parts.length||t.builders.length,'person','people')+' building'):t.phase==='check'?'Team: '+n(t.left.length,'person','people')+' still checking':t.phase==='stopped'?'Team stopped':t.verdict==='passed'?'Team finished. Checks passed':t.verdict==='failed'?'Team finished. Checkers still not happy':'Team finished. Nobody checked it'
 }
 const TEAMTINT=t=>t.phase==='stopped'||t.verdict==='failed'?TINT.stuck:t.phase==='done'&&t.verdict==='passed'?TINT.ready:t.phase==='done'?TINT.queued:TINT.working
-const drawWall=r=>paintWall(r.screen,r,{tour:G.mode==='tour',feed:feedOf(r.project).slice(0,8),teamLine:teamLine(r.project.team),teamTint:r.project.team&&TEAMTINT(r.project.team),outLine:outLine(r.project)})
+const drawWall=r=>G.mode==='live'&&!r.project.workers.length?r.screen.set(r.project.vacancy?'Open office':'Shut project down',r.project.vacancy?'Click to name this office':'Click to review',r.css):paintWall(r.screen,r,{tour:G.mode==='tour',feed:feedOf(r.project).slice(0,8),teamLine:teamLine(r.project.team),teamTint:r.project.team&&TEAMTINT(r.project.team),outLine:outLine(r.project)})
 // Who has run out, for a room where it matters
 export const outLine=p=>['claude','codex'].filter(k=>G.out?.[k]&&p.workers.some(w=>w.tool===k||w.cover&&k==='codex')).map(k=>G.out[k].words).join(' ')
 function paint(){
  const B=G.building;if(!B)return
  for(const r of B.rooms){r.title.set(r.name,'',r.css);for(const s of r.blades)s.set(r.kind==='hr'?'HR':r.name.split(' ')[0],'',r.css);if(r.screen&&r.kind==='team')drawWall(r);if(r.kind==='meeting'&&!r.screen.smashed)r.screen.set(G.meeting?G.meeting.project.name:'Call a meeting',G.meeting?G.meeting.line||'Pick a question for the team':'Bring in up to four people',r.css);if(r.kind==='hr')GRIM?r.tally.set('0 complaints',G.hits+' shredded today',r.css):r.tally.set(G.hits+(G.hits===1?' complaint':' complaints'),'about you, so far',r.css)}
  for(const D of B.desks){const w=D.worker,P=G.people.get(w.id);D.sign.set(w.name+(jobName(w)?' · '+jobName(w):''),w.state==='idle'?'Free':covering(w)||w.title,D.room.css);D.sign.key&&0;paintScreen(D.monitor,w,D.room)}
- for(const D of B.vacant){D.sign.set('Free desk',G.mode==='live'?'Hire someone':'',D.room.css);const m=D.monitor;if(m.key!=='off'&&!m.smashed){m.key='off';m.c.fillStyle='#0b0f17';m.c.fillRect(0,0,m.c.canvas.width,m.c.canvas.height);m.t.needsUpdate=true}}
+ for(const D of B.vacant){D.sign.set('Free desk',D.room.project?.vacancy?'Open office':G.mode==='live'?'Hire someone':'',D.room.css);const m=D.monitor;if(m.key!=='off'&&!m.smashed){m.key='off';m.c.fillStyle='#0b0f17';m.c.fillRect(0,0,m.c.canvas.width,m.c.canvas.height);m.t.needsUpdate=true}}
  B.logo.set(officeName().toUpperCase(),G.mode==='tour'?'Tour mode':`${G.projects.reduce((a,p)=>a+p.workers.length,0)} staff, ${G.projects.length} ${G.projects.length===1?'project':'projects'}`)
  B.boardSign.set('Directory',touch?'Tap to open':'Press Tab')
  const east=B.rooms.filter(r=>r.kind==='team').map(r=>r.name);B.way?.forEach((s,i)=>s.set(i%2?'Lobby   →':(B.rooms.filter(r=>r.x>-9+7+10*(i>>1)).slice(0,2).map(r=>r.name).join('  ·  ')||'Way out')+'   →'))
@@ -354,11 +386,12 @@ function sees(a,b,low=1.2){ // walls and glass stop you, desks do not
 function aim(p){ray.setFromCamera(p||pointer.set(0,0),cam);ray.far=3.6;const h=ray.intersectObjects(G.building.hot,false)[0];if(!h||!sees(cam.position,h.point))return null;return h.object.userData}
 const ownerOf=c=>{const i=outside.cars.indexOf(c),all=G.projects.flatMap(p=>p.workers);if(all[i])return {w:all[i],name:all[i].name};const busy=new Set(all.map(w=>w.name)),rest=[...NAMES.f,...NAMES.m].filter(n=>!busy.has(n));return {name:rest[(i*5)%rest.length]}}
 function carHere(){if(!outside||nick||drive||G.phys?.held||cam.position.x>FX||cam.position.y>1.9)return null;cam.getWorldDirection(f1);return outside.beside(cam.position,f1.setY(0).normalize())}
-function tipFor(u){if(!u)return '';if(u.act==='desk'){const w=u.desk.worker;return w.name+' · '+(LABEL[w.state]||'')}return u.tip}
+function tipFor(u){if(!u)return '';if(u.act==='desk'){const w=u.desk.worker;return [w.name,LABEL[w.state],w.state!=='idle'&&w.title,w.state==='working'&&nowOf(w)].filter(Boolean).join(' \u00b7 ')}return u.tip}
 function use(u=aim()){
  if(drive){drive.leaving=true;return}if(nick)return;if(!u){const c=carHere();if(c)return nickCar(c);return grab(true)}
  if(u.act==='desk'){const P=G.people.get(u.desk.worker.id);ui.worker(u.desk.worker.id);return tellBusy(u.desk.worker)}
- if(u.act==='hire')G.freeDesk={key:G.mode+' '+u.room.project.name.toLowerCase(),i:u.i}
+
+ if(u.room?.project?.vacancy)return ui.openRoom()
  if(u.act==='hire')return G.mode==='live'?ui.hire(u.room.project):note('On your real projects, this is where you hire someone')
  if(u.act==='launch')return ui.board(u.room.project);if(u.act==='meeting')return ui.meeting();if(u.act==='directory')return ui.directory()
  if(u.act==='take')return hold(G.item===u.item?'fists':u.item)
@@ -386,11 +419,59 @@ function swapCam(){if(!drive)return;camMode=drive.swap();try{localStorage.setIte
 const frameOf=c=>c.wreck??=new Wreck(c),mc=new T.Matrix4
 function crumple(c,d,k,depth,boxes){ // d: which way it was going, in the world
  const w=frameOf(c);c.c.updateMatrixWorld(true);mc.makeRotationY(c.c.rotation.y).setPosition(c.x,0,c.z);const y=c.c.rotation.y,l=new V(d.x*Math.cos(y)-d.z*Math.sin(y),0,d.x*Math.sin(y)+d.z*Math.cos(y));w.hit(l,k,depth,boxes.map(b=>({half:b.half,m:b.m.clone().multiply(mc)})));w.busy=true;c.away=true
+ if(drive?.c===c){
+  const D=drive
+  if(!D.rewind||D.t-D.lastCrash>1.2){D.rewind=D.trail.slice();D.impact=D.t}
+  D.lastCrash=D.t
+ }
  const f=Math.max(0,l.z*c.front);w.harm+=depth*(.24+.96*f) // the engine is at the front
 }
 function die(c){const w=c.wreck;w.dead=true;w.deadAt=clock;w.smoke=0;if(drive?.c===c){sfx.engine(false);sfx.stall();document.body.classList.add('dead');drive.next=clock+14;setTimeout(()=>drive?.c===c&&boss(lines(DEAD,drive.o),6),900)}}
-function fixCar(){ // on the spot, so a dead car never leaves you stranded
- const c=drive?.c;if(!c?.wreck?.on||c.wreck.busy)return;c.wreck.mend();G.phys.fitCar(c);frameOf(c);drive.want=null;drive.crush=null;drive.calm=drive.t+.8;drive.cut=0;document.body.classList.remove('dead');bits?.clear();smoke?.clear();sfx.ding();sfx.engine(true);c.c.updateMatrixWorld(true)
+function recoverySpot(c,path,exact,trail){
+ const [x,z,a]=c.home
+ // Prefer earlier points on the same route. Keep the original parking
+ // place and recent clear positions as last resorts if the route is blocked.
+ return [exact,...path.filter(p=>p.t<exact.t).reverse(),{x,z,a,t:exact.t},...trail].find(p=>G.phys.clearCar(c,p))
+}
+function fixCar(){
+ const D=drive,c=D?.c;if(!c||D.replay)return
+ const path=D.rewind||D.trail,end=D.rewind?D.impact:D.t
+ const exact=D.sample(path,end-1)
+ const target=recoverySpot(c,path,exact,D.trail)
+ if(!target)return note('No clear spot to recover the car')
+ D.replay={path,end:path.at(-1).t,target,time:0}
+ c.wreck?.mend();frameOf(c);c.ax=c.az=c.vx=c.vz=0
+ c.body.rotation.set(0,0,0);D.want=D.crush=null;D.v=D.w=0
+ G.phys.cars.get(c).b.setEnabled(false)
+ bits?.clear();smoke?.clear();sfx.engine(false)
+}
+function rewindCar(D,dt){
+ const c=D.c,r=D.replay
+ r.time=1-r.time-dt<1e-9?1:r.time+dt
+ let target=D.sample(r.path,r.end+(r.target.t-r.end)*r.time)
+ if(r.time===1){
+  target=r.target
+  if(!G.phys.clearCar(c,target)){
+   const older=recoverySpot(c,r.path,target,D.trail)
+   if(!older){
+    note('Waiting for a clear recovery spot')
+    return cam.position.y
+   }
+   target=older
+  }
+ }
+ c.x=target.x;c.z=target.z
+ const y=outside.floor(c.x,c.z)
+ c.c.position.set(c.x,y,c.z);c.c.rotation.set(0,target.a,0,'YXZ');c.body.rotation.set(0,0,0)
+ for(const w of c.wheel||[])w.hub.rotation.set(0,0,0)
+ const heading=target.a+(c.front<0?PI:0)
+ yaw=heading+PI;pitch=-.18
+ cam.position.x=c.x+Math.sin(yaw)*5;cam.position.z=c.z+Math.cos(yaw)*5
+ if(r.time<1)return y+2
+ D.replay=null;G.phys.cars.get(c).b.setEnabled(true)
+ G.phys.take(c);outside.block(c,false);G.map=null
+ Object.assign(D,{a:heading,view:heading,v:0,w:0,steer:0,accel:0,y1:y,y2:y,ey:null,rewind:null,trail:[{...target,t:D.t-1},{...target,t:D.t}],leaving:false})
+ drive.want=null;drive.crush=null;drive.calm=drive.t+.8;drive.cut=0;document.body.classList.remove('dead');bits?.clear();smoke?.clear();sfx.ding();sfx.engine(true);c.c.updateMatrixWorld(true);return y+2
 }
 let getReady=0
 function wrecks(dt){ // every bent car: the bending, the bits and the smoke
@@ -415,17 +496,20 @@ const m3=new V
 function bump(k,other,d){ // into a wall, a fence or somebody else's car
  {const c=drive.c,all=G.phys.facing(c),depth=crushOf(k);if(depth>.01&&all.length){const hitCar=all.find(b=>b.car)?.car,part=hitCar?.65:1
    if(hitCar){const mine=G.phys.boxesOf(c);crumple(hitCar,d.clone().negate(),k,depth*.75,mine);const y=(hitCar.x-c.x)*d.z-(hitCar.z-c.z)*d.x;G.phys.shove(hitCar,d.x*k*.42,d.z*k*.42,T.MathUtils.clamp(-y*k*.12,-1.6,1.6))}
-   crumple(c,d,k,depth*part,all);const f=new V(Math.sin(drive.a),0,Math.cos(drive.a)),side=d.x*f.z-d.z*f.x;drive.smash(d,k,depth*part,T.MathUtils.clamp(side*k*.05,-.5,.5));kick=-Math.min(.09,k*.007)}}
+   crumple(c,d,k,depth*part,all);const arm=c.wreck.arm,inertia=(c.L*c.L+c.W*c.W)/3
+   drive.smash(d,k,depth*part,T.MathUtils.clamp(.45*k*arm/(inertia+arm*arm),-1.9,1.9));kick=-Math.min(.09,k*.007)}}
  sfx.crash(k);shake=Math.max(shake,Math.min(.045,k*.0045));const c=drive.c;c.vx+=(Math.random()-.5)*k*.12;c.vz+=(Math.random()-.5)*k*.12;if(G.phys){G.phys.bill+=Math.round(k*k*7);bill()}
  if(other){other.vz+=(Math.random()<.5?-1:1)*k*.14;other.vx+=(Math.random()-.5)*k*.1;if(k>3)outside.ring(other,sfx)}if(k>5)outside.ring(c,sfx);if(k>2.6&&clock>(drive.hush||0)){drive.hush=clock+5.5;drive.next=Math.max(drive.next,clock+9);boss(lines(CRASH,drive.o),1.5)}
 }
 function getOut(force){ // on his own side if there is room, otherwise wherever there is
+ if(drive.replay){if(!force)return false;rewindCar(drive,1);if(drive.replay)return false}
  const D=drive,c=D.c,a=c.c.rotation.y,C=Math.cos(a),S=Math.sin(a),spots=[];for(const [u,v] of [[c.front*-1*(c.W+.6),0],[c.front*(c.W+.6),0],[c.front*-1*(c.W+.45),-c.L*.6*c.front],[c.front*(c.W+.45),-c.L*.6*c.front],[0,-c.front*(c.L+.55)],[0,c.front*(c.L+.55)]])spots.push([c.x+u*C+v*S,c.z-u*S+v*C])
  const ok=spots.find(([x,z])=>free(x,z,.24)&&x>-51&&x<FX-.3&&Math.abs(z)<25.6);if(!ok&&!force){D.leaving=false;note('No room to open the doors here');return false}
  D.park();drive=null;G.map=null;arms.root.visible=true;document.body.classList.remove('driving','dead');ui.dash('');sfx.engine(false);sfx.clunk();hold(G.item,true);if(!force){const [x,z]=ok;G.phys.place(x,z,ground(x,z));cam.position.set(x,ground(x,z)+1.62,z);yaw=Math.atan2(x-c.x,z-c.z);pitch=-.15;boss(lines(GOTOUT,D.o),3)}return true
 }
 function stepDrive(dt){
  const D=drive,c=D.c,busy=ui.open(),K=k=>keys[k]?1:0;if(pad.hit.y||pad.hit.b)D.leaving=true;if(pad.hit.x)toot();if(pad.hit.rb||pad.hit.view)swapCam();if(pad.hit.lb)fixCar()
+ if(D.replay)return rewindCar(D,dt)
  const gas=Math.max(K('w'),K('arrowup'),inp.gas,pad.rt),brake=Math.max(K('s'),K('arrowdown'),inp.brake,pad.lt),steer=T.MathUtils.clamp(K('d')+K('arrowright')+inp.right-K('a')-K('arrowleft')-inp.left+(pad.lx||0)+(pad.down.right?1:0)-(pad.down.left?1:0),-1,1),hand=K(' ')||pad.down.a?1:0
  if(pad.rx||pad.ry)D.look(pad.rx*dt*2.6,pad.ry*dt*1.6);const stop=busy||D.leaving,p=D.step(dt,stop?{hand:1,steer:0,gas:Math.abs(D.v)<.4?0:D.v<0?.6:0,brake:D.v>.4?1:0}:{gas,brake,steer,hand});yaw=D.yaw;pitch=D.pitch;cam.position.x=p.x;cam.position.z=p.z
  const wr=c.wreck,dead=!!wr?.dead;if(dead&&!stop){if(gas>.3&&!D.tried){D.tried=true;sfx.starter();c.vx+=.12;shake=Math.max(shake,.004)}else if(gas<.1)D.tried=false}
@@ -496,7 +580,7 @@ function strike(blow){ // blow: which punch it was, if it was a punch
  if(!best){if(got.length){shake=Math.max(shake,A.smash>5?.018:.007);if(G.item==='chicken'){arms.squeeze(1.25);sfx.squeak()}else if(A.smash>5)sfx.thud()}return}
  const dir=new V(f1.x,0,f1.z).normalize(),down=kind==='finish'||kind==='upper',soft=!down&&(G.item==='fists'||G.item==='chicken');if(kind==='upper')kick=.16;shake=kind==='upper'?.045:kind==='flurry'?Math.max(shake,.009):soft?.012:.03
  if(kind==='flurry'&&!blow.first){ // the middle of a flurry: rattled from side to side, one line and one complaint for the lot
-  const sd=blow.side==='L'?1:-1;dir.add(new V(-dir.z*sd*.8,0,dir.x*sd*.8)).normalize();sfx.jab();if(best.act)return;if(daze(best,1)){sfx.jab(true);shake=.035;return hurt(best,new V(f1.x,0,f1.z).normalize(),0,1.9,1.5,next(WORN),true)}best.knock(dir,2.2+best.woozy*.28);best.awake=clock+50;best.sleepGoal=0;best.lookUntil=clock+5;best.startle(.5);if(Math.random()<.4){best.bone('Spine2').getWorldPosition(f2);papers(f2,2)}return}
+  const sd=blow.side==='L'?1:-1;dir.add(new V(-dir.z*sd*.8,0,dir.x*sd*.8)).normalize();sfx.jab();if(returning(best))return hurt(best,dir,0,1.9,1.5,next(WORN),true);if(best.act)return;if(daze(best,1)){sfx.jab(true);shake=.035;return hurt(best,new V(f1.x,0,f1.z).normalize(),0,1.9,1.5,next(WORN),true)}best.knock(dir,2.2+best.woozy*.28);best.awake=clock+50;best.sleepGoal=0;best.lookUntil=clock+5;best.startle(.5);if(Math.random()<.4){best.bone('Spine2').getWorldPosition(f2);papers(f2,2)}return}
  best.bone('Spine2').getWorldPosition(f2);papers(f2,soft?4:10);if(G.item==='chicken'){arms.squeeze(1.25);sfx.squeak()}else if(G.item==='mallet')sfx.bonk();else if(G.item==='bat')sfx.crack();else sfx.jab(down)
  const text=best.worker.state==='idle'&&Math.random()<.6?next(FREE):next(LINES[G.item])
  if(G.item==='fists'&&!best.act){if(!soft)best.woozy=0;else if(daze(best,kind==='flurry'?1:2.5))return hurt(best,dir,0,1.9,1.5,next(WORN))}
@@ -504,11 +588,14 @@ function strike(blow){ // blow: which punch it was, if it was a punch
 }
 // Punches add up. Enough of them close together and down they go.
 function daze(P,k){P.woozy=(clock-(P.woozyAt??-9)<2.2?P.woozy||0:0)+k;P.woozyAt=clock;if(P.woozy<8)return false;P.woozy=0;return true}
+function returning(P){return P===hr.P?['rise','up'].includes(hr.state):['rise','angry','back','sat'].includes(P.act?.k)}
 function hurt(P,dir,soft,power,up,text,counted){ // soft: a knock in the seat. Otherwise they go down.
- if(P===hr.P){if(hr.state==='down'||hr.state==='rise'||hr.state==='up'&&!hr.said)return;P.lookUntil=clock+5;if(soft){P.knock(dir,Math.max(3,soft));react(P,pick(HRSOFT,G.hits))}else hrDown(dir,power,up);if(!counted)addHit();return}
+ const again=returning(P)
+ if(again){soft=0;P.blend=null;P.woozy=0;P.lookGoal=0;P.mixer.timeScale=1}
+ if(P===hr.P){if(hr.state==='down')return;P.lookUntil=clock+5;if(soft){P.knock(dir,Math.max(3,soft));react(P,pick(HRSOFT,G.hits))}else hrDown(dir,power,up);if(!counted)addHit();return}
  P.lookUntil=clock+7;P.awake=clock+50;P.sleepGoal=0;if(text&&floor.room(P.worker.id))ready4(easy(text),voiceFor(P.worker.id,P,P.worker)) // have it ready by the time they are back on their feet
  if(soft){P.knock(dir,soft);if(P.placeKey==='d')rollChair(P,dir,.22);if(text)setTimeout(()=>react(P,text),260)}
- else if(!P.act||/rise|angry|back/.test(P.act.k)){const v=dir.clone().add(new V(-dir.z,0,dir.x).multiplyScalar(-.5)).normalize(),c=P.act?null:P.seatProp,seated=!P.act;P.gestureEnd=0
+ else if(!P.act||again){const v=dir.clone().add(new V(-dir.z,0,dir.x).multiplyScalar(-.5)).normalize(),c=P.act?null:P.seatProp,seated=!P.act;P.gestureEnd=0
   if(c&&G.phys){G.phys.seat(c,false);const at=G.phys.where(c).clone();at.y+=.25;c.warm=true;c.body.applyImpulseAtPoint({x:v.x*c.kg*2.2,y:c.kg*1.1,z:v.z*c.kg*2.2},{x:at.x,y:at.y,z:at.z},true)}else if(seated&&P.placeKey==='d')rollChair(P,v,.75)
   P.ragdoll(v,power,up);P.act={k:'down',t:0,text}}
  if(!counted)addHit()
@@ -525,10 +612,17 @@ function popBulb(o){if(!o.lit)return;o.lit=false;if(o.glow)o.glow.visible=false;
 function swingBulb(o,d,k){cq.copy(o.g.parent.getWorldQuaternion(cq)).invert();cv.set(d.x,0,d.z).applyQuaternion(cq);o.vx-=cv.z*k;o.vz+=cv.x*k;sfx.hit('metal',.25)}
 const X0=p=>G.phys.where(p).clone().add(new V(0,.13,0))
 const hooks={
+ flyBy(P,p,at){
+  if(P===hr.P||P.act||P.sleepGoal||clock-(P.struckAt??-9)<1.5||clock<(P.missUntil||0))return
+  const head=P.bone('Head').getWorldPosition(new V)
+  if(zone(head)!==zone(at)||head.distanceTo(at)>1.22)return
+  P.miss={p,start:clock,target:head.copy(at)}
+  P.missUntil=clock+2.6
+ },
  sound(p,k,x=0,y=0,z=0){const n=near(p);if(p.water?.visible&&!p.tipped&&k>1.8&&p!==G.phys.held?.prop&&Math.hypot(x,y,z)>3){p.tipped=true;pour(p,new V(x,y,z))}if(p.water?.visible&&!p.tipped&&k>.9&&p.warm&&n){p.water.material.uniforms.slosh.value=1;drops.burst(X0(p),Math.min(14,4+k*3|0),1.5,null,.011);sfx.splash(.35*n)}if(n&&k>1)sfx.hit(p.snd,Math.min(1,(k-.8)/6)*(.35+Math.min(1,p.kg/12)*.65)*n);if(k>2.4&&p.papers&&clock-(p.flew||-9)>1.6&&n){p.flew=clock;papers(G.phys.where(p).clone(),Math.min(12,p.papers))}if(p.n==='Football'&&k>2&&n)sfx.hit('rubber',.4*n)
   if(p.desk&&k>1.8&&p!==G.phys.held?.prop)if(p.heavy&&k>1.6&&n>.4){shake=Math.max(shake,Math.min(.02,k*.003)*n);if(clock>grumbleAt&&k>2.5)startle(p)}},
  struck(P,p,k,v){if(p===G.phys.held?.prop||clock-(P.struckAt||-9)<1.3||p.speed<2.4||P.rag)return;if(P===hr.P&&!(G.phys.time-(p.thrown??-9)<4))return; // bumping into her own chair does not count
-  P.struckAt=clock;const d=new V(v.x,0,v.z).normalize(),hard=p.kg*p.speed,name=p.n.toLowerCase(),t=next(p.heavy?BIGLINE:HITLINE).replace(/\b([Aa]) \{x\}/g,(m,a)=>a+(/^[aeiou]/.test(name)?'n ':' ')+name).replaceAll('{x}',name);sfx.thud();if(p.heavy){sfx.jab(true);shake=Math.max(shake,.03*near(p));p.body.wakeUp();return hurt(P,d,0,3.4,2.2,t)}if(hard<8)hurt(P,d,Math.min(5,1.6+hard*.4),0,0,t);else hurt(P,d,0,Math.min(3.2,1.4+hard*.05),1.5,t)},
+  P.miss=null;P.glare=0;P.struckAt=clock;const d=new V(v.x,0,v.z).normalize(),hard=p.kg*p.speed,name=p.n.toLowerCase(),t=next(p.heavy?BIGLINE:HITLINE).replace(/\b([Aa]) \{x\}/g,(m,a)=>a+(/^[aeiou]/.test(name)?'n ':' ')+name).replaceAll('{x}',name);sfx.thud();if(p.heavy){sfx.jab(true);shake=Math.max(shake,.03*near(p));p.body.wakeUp();return hurt(P,d,0,3.4,2.2,t)}if(hard<8)hurt(P,d,Math.min(5,1.6+hard*.4),0,0,t);else hurt(P,d,0,Math.min(3.2,1.4+hard*.05),1.5,t)},
  smashed(p,at,vel){
   const n=near(p),P=G.phys,k=p.smash
   if(k==='pane'){P.shatter(at,0xb9d2d0,38,.12,vel,[p.size.x*.9,1.3,.18],.22);sfx.smash(true);shake=Math.max(shake,.015*n);startle(p)}
@@ -562,6 +656,42 @@ let indoors=0
 function relight(){for(const o of G.building.bulbs){o.lit=true;o.out=0;if(o.glow)o.glow.visible=true}}
 function tidyDesk(D){let n=0;for(const p of D.props)if(!p.sitting&&G.phys.mend(p)){p.messy=0;G.phys.tidy(p,false);n++}return n}
 let upkeeps=0,sweepUntil=0 // after a full reset, stragglers are caught quickly
+function deskColour(D){
+ if(!D.top?.insts?.length)return
+ const w=D.worker,a=G.out?.codex
+ // A past handover stays on the worker. Only a running job still uses that cover.
+ const covering=w.tool==='claude'&&w.state==='working'&&w.cover
+ const canCover=w.tool==='claude'&&G.setup?.cover!==false&&G.tools.codex&&G.link.codex?.state==='ready'&&!a
+ const red=covering?!!a:!!G.out?.[w.tool]&&!canCover
+ if(red!==!!D.red){
+  D.red=red
+  for(const [mesh,i] of D.top.insts){mesh.setColorAt(i,new T.Color(red?0xff1010:0xffffff));mesh.instanceColor.needsUpdate=true}
+ }
+}
+const throwsSeen=new Map
+function limitDesk(P,dt){
+ const D=P.desk,w=P.worker,X=G.phys
+ if(!D||!X)return
+ const a=G.out?.codex,b=G.out?.claude
+ const hit=a?.worker===w.id&&(b?.worker!==w.id||a.at>b.at)?a:b?.worker===w.id?b:null
+ const fresh=hit&&hit.at>(throwsSeen.get(w.id)||0)
+ if(!fresh&&P.throwTime==null)return
+ const k=D.keys,ready=P.placeKey==='d'&&!P.act&&!P.rag&&!k.tween&&X.held?.prop!==k&&X.moved(k)<.09&&X.moved(D.screenProp)<.1&&!D.screenProp.broken
+ if(fresh){
+  throwsSeen.set(w.id,hit.at)
+  if(ready&&Date.now()/1000-hit.at<15){P.throwTime=0;P.releasedKeys=false}
+ }
+ if(P.throwTime==null)return
+ if((!ready&&!P.releasedKeys)||!hit||P.act||P.rag){P.throwTime=null;P.throwWeight=0;return}
+ const t=P.throwTime+=dt
+ P.throwWeight=Math.min(1,t*5,Math.max(0,(.54-t)*5))
+ if(t>=.32&&!P.releasedKeys){
+  P.releasedKeys=true
+  const v=D.frame.localToWorld(new V(0,1.14,-.24)).sub(X.where(k)).multiplyScalar(8)
+  v.y+=.6;k.body.setLinvel(v,true);k.thrown=X.time
+ }
+ if(t>=.54){P.throwTime=null;P.releasedKeys=false}
+}
 function upkeep(){ // four times a second: seats, spilt buckets, and staff sorting out their own desks
  const X=G.phys;if(!X)return
  const taken=new Set;for(const P of G.people.values())if(P.seatProp&&!P.rag&&(!P.act||P.act.k==='sat'||P.act.k==='shock'))taken.add(P.seatProp);if(hr.P&&(hr.state==='desk'||hr.state==='shock'))taken.add(hr.room.chairProp)
@@ -605,8 +735,36 @@ function rising(P,A){ // says true once they are standing
  P.typeGoal=0;P.look.copy(cam.position);P.lookGoal=u>.7?1:0;if(A.t<A.len-.1)return false;P.play('idle_neutral_01',.6);return true
 }
 // what a knocked-over worker does next
+function reviewVisit(P){
+ const v=P.worker.visit
+ if(!v||P.lastVisit===v.at||P.act||P.rag||P.placeKey!=='d'||P.worker.state==='working'||G.meeting)return
+ P.lastVisit=v.at
+ const Q=G.people.get(v.to)
+ if(!Q||Q.act||Q.placeKey!=='d'||!Q.desk||Math.abs(Date.now()/1000-v.at)>25)return
+ const at=X=>X.desk.frame.localToWorld(new V(0,0,1.38)),home=at(P),to=at(Q),route=nav().find(home,to)
+ if(!route.reached||!route.path.length)return
+ P.relocate(()=>{scene.add(P.root);P.root.position.copy(home);P.root.rotation.set(0,0,0)})
+ P.typeGoal=0;P.keyboard=null;P.seatProp=null
+ P.act={k:'visit',t:0,path:route.path,back:[home,...route.path.slice(0,-1)].reverse(),target:v.to}
+ P.blendTo('walk_neutral_01','stand',.35)
+}
 function recover(P,dt){
  const A=P.act;A.t+=dt
+ if(A.k==='visit'){
+  const r=P.root.position,n=A.path[0]
+  if(n){
+   const dx=n.x-r.x,dz=n.z-r.z,d=Math.hypot(dx,dz)
+   turnTo(P,Math.atan2(dx,dz),dt*9)
+   if(d<.04)A.path.shift()
+   else{const u=Math.min(1,dt*1.35/d);r.x+=dx*u;r.z+=dz*u}
+  }else if(A.back){
+   const other=G.people.get(A.target)
+   if(!A.until){A.until=A.t+1.8;P.play('idle_neutral_01',.25)}
+   if(other){const q=other.root.getWorldPosition(new V);turnTo(P,Math.atan2(q.x-r.x,q.z-r.z),dt*6)}
+   if(A.t>A.until||!other||P.worker.state==='working'){A.path=A.back;A.back=null;P.play('walk_neutral_01',.25)}
+  }else{A.k='back';A.t=0}
+  return
+ }
  if(A.k==='shock'){P.typeGoal=0;if(A.t<1.5)return;P.shock=0;P.act=null;const d=P.root.getWorldPosition(new V).sub(P.desk.frame.getWorldPosition(new V)).setY(0).normalize();return hurt(P,d,0,2.4,2.8,A.text)}
  if(A.k==='down'){
   P.stepRagdoll(dt,G.building.solid);if(A.t<DOWN+P.seed%5*.2)return // flat out for a moment first
@@ -708,9 +866,24 @@ function frame(t){
  for(const o of B.doors){let near=!drive&&Math.hypot(cam.position.x-o.cx,cam.position.z-o.cz)<2.1;if(!near&&hr.P&&hr.state!=='desk'){const p=hr.P.root.position;near=Math.hypot(p.x-o.cx,p.z-o.cz)<1.6}const g=near?1:0;if(o.open!==g){if((o.open===0&&g)||(o.open===1&&!g))o.swing&&g?sfx.bar():sfx.door();const n=T.MathUtils.clamp(o.open+Math.sign(g-o.open)*dt*2.6,0,1);B.setDoor(o,n)}}
  for(const c of B.chairs)if(c.roll){const r=c.roll;r.t+=dt;const u=r.t<.35?1-(1-r.t/.35)**3:r.t>(r.hold||5.2)?Math.max(0,1-(r.t-(r.hold||5.2))/.9):1;c.position.set(c.home.x+r.x*u,0,c.home.z+r.z*u);c.rotation.y=PI+r.spin*u;if(c.prop?.sitting&&G.phys){c.updateWorldMatrix(true,false);G.phys.put(c.prop,wm.copy(c.matrixWorld).multiply(wt.makeTranslation(c.prop.c.x,c.prop.c.y,c.prop.c.z)))};if(r.t>(r.hold||5.2)+1)c.roll=null}
  for(const P of G.people.values()){
+  if(G.out||P.throwTime!=null)limitDesk(P,dt)
+  if(P.worker.visit)reviewVisit(P)
   if(P.act)recover(P,dt)
   const close=P.root.parent&&P.root.getWorldPosition(wp).distanceTo(cam.position)
   if(!P.act||P.act.k==='sat'){const facing=P.lookUntil>clock||(close<2.1&&P.worker.state!=='working')||G.meeting?.ids.includes(P.worker.id);P.lookGoal=facing?1:0;P.look.copy(cam.position)}
+  if(P.miss){
+   const {p,start,target}=P.miss,t=clock-start
+   P.glare=0
+   if(P.act||P.sleepGoal||t>=2.15)P.miss=null
+   else{
+    P.lookGoal=1
+    if(t<.42&&!p.gone&&!p.tween&&p.body.isValid())target.copy(p.body.translation())
+    const u=T.MathUtils.smoothstep(t,.42,.8)
+    P.look.lerp(target,1-u)
+    P.shake=.19*Math.sin(15*(t-.6))*(1-T.MathUtils.smoothstep(t,.85,1.5))
+    P.glare=u*(1-T.MathUtils.smoothstep(t,1.8,2.15))
+   }
+  }
   if(P.placeKey==='d'&&!P.act){const c=P.desk.chair;if(c.roll){P.root.position.set((c.position.x-c.home.x)*-1,0,-(c.position.z-c.home.z));P.typeGoal=0;if(c.roll.hold===undefined)c.roll.hold=1.9}else P.root.position.set(0,0,0)}
   // Tapping hands always mean a real job is running. Everybody else rests their arms on the desk.
   if(P.placeKey==='d'&&!P.act&&!P.desk.chair.roll){P.tapGoal=P.worker.state==='working'&&!P.noKeys&&!P.sleepGoal&&!starting(P.worker.id)?1:0;P.typeGoal=P.worker.state==='working'||P.dozer?1:0}else P.tapGoal=0

@@ -1,11 +1,31 @@
 # AI Sweatshop
 
-A walk-around office where your Codex and Claude Code jobs sit at desks.
+**A walk-around 3D software studio for your real Codex and Claude Code agents.**
 
-## Start
-For Windows 10 and 11.
+Hire AI colleagues, give them projects, watch them work, and let them collaborate in a first-person office on your own PC.
 
-1. Get **AI-Sweatshop.zip** from the [newest release](../../releases/latest). Right-click it, choose **Extract All**, and put the folder somewhere normal, such as Documents.
+![AI Sweatshop — inside the office](docs/screenshots/office.png)
+
+## What's new in 8.28
+
+- Autonomous project teams can plan, delegate development, hire specialist roles when needed, and request independent testing and review.
+- Workers have individually saved model choices, with a separate ChatGPT fallback choice for Claude workers.
+- Meetings can record decisions, responsible workers and follow-up actions.
+- Project work can be isolated in Git working copies, reviewed and merged with the configured permissions.
+
+## Screenshots
+
+These screenshots show a demo office using sample workers and a sample project.
+
+| Worker controls and model selection | Project meeting room |
+| --- | --- |
+| ![Worker panel](docs/screenshots/worker.png) | ![Meeting room](docs/screenshots/meeting.png) |
+
+## Installation
+
+For Windows 10 and 11. The main branch contains the 8.28 source and built browser assets; the latest packaged release may be older.
+
+1. For the newest source build, [download the main branch ZIP](../../archive/refs/heads/main.zip) and install Python 3.10 or newer. Alternatively, get **AI-Sweatshop.zip** from the [latest packaged release](../../releases/latest). Extract the ZIP into a normal folder such as Documents.
 2. Double-click **Start.cmd**. The office opens in your browser. If Windows warns you, press **More info**, then **Run anyway**.
 3. Leave the black window open. Closing it stops any jobs you started here.
 
@@ -56,11 +76,17 @@ The office asks four things: its name, sweatshop or nice, your employee of the m
 The photo you pick is saved in `office-data` on this PC.
 
 ## What it does
-- Finds Codex and Claude Code chats from the last 90 days on this PC and gives each a desk. It never changes those chats. Carrying one on works on a copy.
-- Up to 8 found chats per room and 40 in total, newest first.
-- Hired staff remember their last job. Several can work on one project if it uses git: the second gets a separate copy, and you press "Bring the changes in". Without git they take turns.
-- "They can change files" off means look only. On, Codex stays inside the project folder. Claude can edit files, and runs programs only if you tick that box.
-- Meetings and jobs use your own Codex or Claude allowance.
+
+- Discovers local Codex and Claude Code chats from the last 90 days and gives each a desk without changing the original chats.
+- Lets you hire named workers, give them responsibilities, assign work and chat with them in the office.
+- Lets colleagues discover each other, send messages, request assistance and delegate coding or review tasks through the collaboration system.
+- In autonomous director mode, a project lead can coordinate development, hire specialists when necessary, and arrange testing before completing the project. The team respects configured limits and the available provider allowance.
+- Uses separate Git working copies for concurrent development, with review and merge controls. Without Git, ordinary jobs take turns.
+- Saves individual model preferences, displays job/provider status and supports switching providers when an allowance is exhausted.
+- Records meeting decisions and follow-up work rather than treating meetings as purely decorative.
+- Keeps visual office activity separate from actual file changes. Read-only, editing and command-running permissions are controlled separately.
+
+AI answers and actual coding work use your own Codex or Claude allowance. Local interface rendering, stored messages and ordinary office interactions do not themselves require AI tokens.
 
 ## Changing your mind, and safety copies
 - **Put it back**: open a worker, and under "Change your mind?" press the job. Its changes come out and anything done since stays. Press again to bring it back.

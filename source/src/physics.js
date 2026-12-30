@@ -97,6 +97,14 @@ export class Physics{
    const p=this.byBody.get(b.handle);if(!p||p.tween)return
    const H=p===this.held?.prop?this.held:null,v=b.linvel(),dx=v.x-p.vx,dy=v.y-p.vy+9.81*h*(H?0:1),dz=v.z-p.vz;let k=Math.hypot(dx,dy,dz);p.speed=Math.hypot(p.vx,p.vy,p.vz)
    if(H){k=Math.min(k,H.real||0);p.speed=Math.min(p.speed,H.real||0);H.real=Math.hypot(v.x,v.y,v.z)} // your hand pulls hard, so go by how fast it was really moving. Leaning it on a wall is not a knock
+   if(!H&&p.warm&&v.x*v.x+v.z*v.z>12){
+    const at=b.translation()
+    for(const [P,f] of this.people){
+     if(P.rag||f.fresh)continue
+     const t=f.b.translation()
+     if(Math.hypot(at.x-t.x,at.z-t.z)<1.15&&Math.abs(at.y-t.y-.22)<.73)this.hooks.flyBy(P,p,at)
+    }
+   }
    if(k>.8&&p.warm)hits.push([p,k,p.vx,p.vy,p.vz]);p.vx=v.x;p.vy=v.y;p.vz=v.z;p.warm=true;p.quiet=this.time;this.show(p)
    if(b.translation().y<-3)this.tidy(p,true)
   })
@@ -219,6 +227,11 @@ export class Physics{
  mess(){let n=0;for(const p of this.props)if(this.moved(p)>.12)n++;return n}
  mend(p){return (this.moved(p)>.02||p.loose||p.gone||p.broken)&&!p.tween&&p!==this.held?.prop}
  // ---- cars
+ clearCar(c,{x,z,a}){
+  const b=this.cars.get(c).b
+  return !this.world.intersectionWithShape({x,y:c.h/2+.09,z},{x:0,y:Math.sin(a/2),z:0,w:Math.cos(a/2)},
+   new R.Cuboid(c.W+.06,c.h/2,c.L+.06),R.QueryFilterFlags.EXCLUDE_SENSORS,G_CAR,undefined,b,k=>k.parent()?.userData!==c)
+ }
  putCar(c){const o=this.cars.get(c),a=c.c.rotation.y/2;this.fitCar(c);o.b.setTranslation({x:c.x,y:0,z:c.z},true);o.b.setRotation({x:0,y:Math.sin(a),z:0,w:Math.cos(a)},true)}
  take(c){const o=this.cars.get(c);this.sliding.delete(c);o.b.setLinearDamping(0);o.b.setAngularDamping(0);this.drop();this.putCar(c);o.b.setBodyType(R.RigidBodyType.Dynamic,true);o.b.setGravityScale(0,true);o.b.setEnabledTranslations(true,false,true,true);o.b.setEnabledRotations(false,true,false,true);o.b.enableCcd(true);o.b.setLinvel({x:0,y:0,z:0},true);o.b.setAngvel({x:0,y:0,z:0},true);for(const k of o.cols){k.setFriction(.12);k.setCollisionGroups(G_CAR)}this.pc.setEnabled(false)}
  fitCar(c){ // a bent car is a different shape. Whole again, it gets its old one back
