@@ -4,7 +4,7 @@
 
 Hire AI colleagues, give them projects, watch them work, and let them collaborate in a first-person office on your own PC.
 
-![AI Sweatshop — inside the office](docs/screenshots/office.png)
+![AI Sweatshop — working project office](docs/screenshots/project-office.jpg)
 
 ## What's new in 8.28
 
@@ -15,11 +15,35 @@ Hire AI colleagues, give them projects, watch them work, and let them collaborat
 
 ## Screenshots
 
-These screenshots show a demo office using sample workers and a sample project.
+Actual in-app screenshots of a demo office, with sample workers and projects rather than private data. Click an image to inspect it at full size.
 
-| Worker controls and model selection | Project meeting room |
+### Explore the office
+
+| Reception | Project workspace |
+| --- | --- |
+| ![Reception](docs/screenshots/office.png) | ![Project workspace](docs/screenshots/project-office.jpg) |
+| **Developer at work** | **Main hallway** |
+| ![Developer at work](docs/screenshots/developer-desk.jpg) | ![Main hallway](docs/screenshots/hallway.jpg) |
+| **Human resources** | **Break room** |
+| ![Human resources](docs/screenshots/human-resources.jpg) | ![Break room](docs/screenshots/break-room.jpg) |
+| **Equipment room** | **Building and car park** |
+| ![Equipment room](docs/screenshots/equipment-room.jpg) | ![Building exterior](docs/screenshots/building-exterior.jpg) |
+
+### Run your AI software company
+
+| Individual worker and model selection | Project meeting |
 | --- | --- |
 | ![Worker panel](docs/screenshots/worker.png) | ![Meeting room](docs/screenshots/meeting.png) |
+| **Office directory** | **Boss dashboard** |
+| ![Directory](docs/screenshots/directory.jpg) | ![Boss dashboard](docs/screenshots/boss-dashboard.jpg) |
+| **Company report** | **Project board** |
+| ![Company report](docs/screenshots/company-report.jpg) | ![Project board](docs/screenshots/project-board.jpg) |
+| **Autonomous director mode** | **Shared project memory** |
+| ![Director mode](docs/screenshots/director-mode.jpg) | ![Project memory](docs/screenshots/project-memory.jpg) |
+
+**Provider connections and office defaults**
+
+![Provider settings](docs/screenshots/provider-settings.jpg)
 
 ## Installation
 
